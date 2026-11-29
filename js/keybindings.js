@@ -103,7 +103,14 @@ export function actionForKey(key) {
 }
 
 function save(bindings) {
-  storage.set('keyBindings', bindings);
+  // Only what differs from the defaults is stored (as the header says), so a default added later still reaches a player who
+  // has not touched that action. A cleared action (no keys) differs from its default, so it is kept.
+  var changed = {};
+  KEY_ACTIONS.forEach(function (a) {
+    var mine = bindings && bindings[a.id];
+    if (Array.isArray(mine) && cleanList(mine).join('|') !== cleanList(DEFAULT_KEY_BINDINGS[a.id]).join('|')) changed[a.id] = cleanList(mine);
+  });
+  storage.set('keyBindings', changed);
   if (typeof document !== 'undefined') document.dispatchEvent(new CustomEvent('dx:keys-changed'));
 }
 

@@ -11,6 +11,7 @@
 import { track } from './analytics/index.js';
 import { createElement, clearElement } from './dom.js';
 import { renderAccountPanel } from './accountui.js';
+import { confirmDialog, promptDialog } from './uihelpers.js';
 import { FEATURES } from './features.js';
 import { copyText } from './platform.js';
 import { btn, note, rowShell, nameBlock } from './friendsdom.js';
@@ -269,10 +270,11 @@ function addFriend(userId) {
 }
 
 function reportPlayer(userId, name) {
-  var reason = window.prompt('Why are you reporting ' + name + '?');
-  if (!reason || !reason.trim()) return Promise.resolve();
-  return lb().reportUser(userId, reason).then(function (res) {
-    _deps.toast(res.success ? 'Report submitted. Thank you.' : (res.error || 'Could not submit report.'));
+  return promptDialog({ title: 'Why are you reporting ' + name + '?', confirmLabel: 'Report' }).then(function (reason) {
+    if (!reason || !reason.trim()) return;
+    return lb().reportUser(userId, reason).then(function (res) {
+      _deps.toast(res.success ? 'Report submitted. Thank you.' : (res.error || 'Could not submit report.'));
+    });
   });
 }
 
@@ -311,14 +313,17 @@ function renderFriends(body) {
         });
       }));
       row.appendChild(btn('✕', function () {
-        if (!window.confirm('Remove ' + f.player_name + ' from your friends?')) return null;
-        return lb().removeFriend(f.user_id).then(render);
+        return confirmDialog({ title: 'Remove ' + f.player_name + ' from your friends?', confirmLabel: 'Remove' }).then(function (yes) {
+          return yes ? lb().removeFriend(f.user_id).then(render) : null;
+        });
       }));
       row.appendChild(btn('🚫', function () {
-        if (!window.confirm('Block ' + f.player_name + '? They will be removed from your friends and cannot send requests.')) return null;
-        return lb().blockUser(f.user_id).then(function (res) {
-          _deps.toast(res.success ? 'Player blocked.' : (res.error || 'Could not block player.'));
-          render();
+        return confirmDialog({ title: 'Block ' + f.player_name + '?', text: 'They will be removed from your friends and cannot send requests.', confirmLabel: 'Block' }).then(function (yes) {
+          if (!yes) return null;
+          return lb().blockUser(f.user_id).then(function (res) {
+            _deps.toast(res.success ? 'Player blocked.' : (res.error || 'Could not block player.'));
+            render();
+          });
         });
       }));
       list.appendChild(row);
@@ -396,8 +401,9 @@ function renderGroups(body) {
         return copyText(g.code).then(function (ok) { _deps.toast(ok ? 'Code copied.' : 'Code: ' + g.code); });
       }));
       row.appendChild(btn('Leave', function () {
-        if (!window.confirm('Leave ' + g.name + '?')) return null;
-        return lb().leaveGroup(g.id).then(function () { if (_state.groupId === g.id) _state.groupId = null; render(); });
+        return confirmDialog({ title: 'Leave ' + g.name + '?', confirmLabel: 'Leave' }).then(function (yes) {
+          return yes ? lb().leaveGroup(g.id).then(function () { if (_state.groupId === g.id) _state.groupId = null; render(); }) : null;
+        });
       }));
       list.appendChild(row);
     });

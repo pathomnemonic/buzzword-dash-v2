@@ -12,6 +12,7 @@
 import { requireGate } from './pro.js';
 import { track } from './analytics/index.js';
 import { createElement, clearElement } from './dom.js';
+import { confirmDialog } from './uihelpers.js';
 import { storage } from './storage.js';
 import { uniqueByAnswer } from './cardleaks.js';
 import { getCardPool } from './game/gates.js';
@@ -311,7 +312,7 @@ function confirmFinish() {
   if (!st) return;
   var unanswered = st.answers.filter(function (a) { return a === null; }).length;
   var msg = unanswered > 0 ? unanswered + ' question(s) unanswered. Submit the exam anyway?' : 'Submit your exam?';
-  if (window.confirm(msg)) finishExam();
+  confirmDialog({ title: msg, confirmLabel: 'Submit' }).then(function (yes) { if (yes) finishExam(); });
 }
 
 function finishExam() {

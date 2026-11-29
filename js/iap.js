@@ -8,6 +8,9 @@
 
 import { isNative, getNativePlatform } from './native.js';
 
+/** How long a purchase may sit with no answer from the store before the product is no longer treated as busy. */
+var PENDING_GIVE_UP_MS = 120000;
+
 /**
  * @typedef {{id: string, kind: 'consumable'|'subscription'|'nonconsumable'}} ProductDef
  * @param {{loadPlugin: function(): Promise<any>, platform: string}} deps
@@ -118,13 +121,17 @@ export function createIap(deps) {
         if (!offer) return { ok: false, error: 'unavailable' };
         if (waiting[id]) return { ok: false, error: 'busy' };
         return new Promise(function (resolve) {
-          waiting[id] = resolve;
+          // A purchase the store holds as pending (a slow or deferred payment) may never report back here: do not leave this
+          // product "busy" for the whole session. A late finish still reaches onFinished listeners, which grant it.
+          var giveUp = setTimeout(function () { if (waiting[id] === wrapped) { delete waiting[id]; resolve({ ok: false, error: 'pending' }); } }, PENDING_GIVE_UP_MS);
+          var wrapped = function (r) { clearTimeout(giveUp); resolve(r); };
+          waiting[id] = wrapped;
           Promise.resolve(plugin.store.order(offer)).then(function (err) {
             if (!err) return; // the sheet is open: the result comes through finished()
-            delete waiting[id];
+            delete waiting[id]; clearTimeout(giveUp);
             var cancelled = !!(plugin.ErrorCode && err.code === plugin.ErrorCode.PAYMENT_CANCELLED);
             resolve({ ok: false, cancelled: cancelled, error: cancelled ? 'cancelled' : String(err.message || 'failed').slice(0, 80) });
-          }, function () { delete waiting[id]; resolve({ ok: false, error: 'failed' }); });
+          }, function () { delete waiting[id]; clearTimeout(giveUp); resolve({ ok: false, error: 'failed' }); });
         });
       });
     },

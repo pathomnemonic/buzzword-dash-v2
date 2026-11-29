@@ -166,7 +166,7 @@ BEGIN
   IF v_id IS NOT NULL THEN
     RETURN v_id;
   END IF;
-  IF EXISTS (SELECT 1 FROM scores WHERE user_id = uid AND created_at > now() - interval '20 seconds') THEN
+  IF EXISTS (SELECT 1 FROM scores WHERE user_id = uid AND mode = v_mode AND created_at > now() - interval '20 seconds') THEN  -- per mode, like the trigger above
     RAISE EXCEPTION 'scores are coming in too fast' USING ERRCODE = '54000';
   END IF;
   INSERT INTO scores (user_id, player_name, avatar, score, accuracy, best_streak, speed, mode, badges, run_id, season)

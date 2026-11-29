@@ -87,7 +87,7 @@ DROP POLICY IF EXISTS "friends_update_addressee" ON friends;
 CREATE POLICY "friends_update_addressee"
   ON friends FOR UPDATE
   USING (auth.uid() = addressee_id)
-  WITH CHECK (auth.uid() = addressee_id);
+  WITH CHECK (auth.uid() = addressee_id AND status IN ('accepted', 'declined'));  -- answering a request, never putting it back to pending
 
 -- Either party can delete a friendship (unfriend).
 DROP POLICY IF EXISTS "friends_delete_own" ON friends;
@@ -145,7 +145,7 @@ CREATE POLICY "invites_insert_own"
 DROP POLICY IF EXISTS "invites_update_own" ON match_invites;
 CREATE POLICY "invites_update_own"
   ON match_invites FOR UPDATE
-  USING (auth.uid() = from_user OR auth.uid() = to_user)
+  USING ((auth.uid() = from_user OR auth.uid() = to_user) AND status = 'pending')  -- only a pending invite can still be answered or cancelled
   WITH CHECK (
     (auth.uid() = from_user AND status = 'cancelled') OR
     (auth.uid() = to_user AND status IN ('accepted', 'declined'))

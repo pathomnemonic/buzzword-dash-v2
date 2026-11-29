@@ -6,6 +6,7 @@
 import { enabledProviders, providerLabel, onlyAvailable } from './authproviders.js';
 import { track } from './analytics/index.js';
 import { createElement } from './dom.js';
+import { confirmDialog, promptDialog } from './uihelpers.js';
 
 var INPUT_STYLE = 'width:100%;padding:9px 11px;border-radius:10px;background:rgba(30,15,70,.8);color:#fff;border:1px solid rgba(187,102,255,.3);margin-bottom:8px;font-size:14px';
 
@@ -293,22 +294,28 @@ function renderGuest(body, deps, status) {
 function deleteAccountButton(deps, scope) {
   var everywhere = scope === 'everywhere';
   var b = button(everywhere ? 'Delete my login everywhere' : 'Delete my Dx Dash data', function () {
-    var ok;
+    // (in-app dialogs, not the browser's: a browser or a web view may suppress confirm and prompt, and a destructive
+    // choice must never depend on one)
+    var asked;
     if (everywhere) {
-      ok = window.confirm('Delete your login everywhere? This removes your Dx Dash data (profile, scores, friends, groups, cloud save, Pro and anything you bought; a subscription that is still billing is cancelled) AND your sign-in itself, so you also lose access to every other app that uses this login. This cannot be undone. Progress saved on this device stays.');
-      if (ok) {
-        var typed = window.prompt('To confirm, type DELETE');
-        ok = typeof typed === 'string' && typed.trim().toUpperCase() === 'DELETE';
-        if (!ok && typed !== null) deps.toast('Nothing was deleted.');
-      }
+      asked = confirmDialog({ title: 'Delete your login everywhere?', text: 'This removes your Dx Dash data (profile, scores, friends, groups, cloud save, Pro and anything you bought; a subscription that is still billing is cancelled) AND your sign-in itself, so you also lose access to every other app that uses this login. This cannot be undone. Progress saved on this device stays.', confirmLabel: 'Continue' }).then(function (yes) {
+        if (!yes) return false;
+        return promptDialog({ title: 'Type DELETE to confirm', placeholder: 'DELETE', confirmLabel: 'Delete everything' }).then(function (typed) {
+          var match = typeof typed === 'string' && typed.trim().toUpperCase() === 'DELETE';
+          if (!match && typed !== null) deps.toast('Nothing was deleted.');
+          return match;
+        });
+      });
     } else {
-      ok = window.confirm('Delete your Dx Dash data (profile, scores, friends, groups, cloud save)? A subscription that is still billing is cancelled with it, and Pro and items you bought are lost. Your sign-in stays, so the same login still works in other apps. This cannot be undone. Progress saved on this device stays.');
+      asked = confirmDialog({ title: 'Delete your Dx Dash data?', text: 'Your profile, scores, friends, groups and cloud save. A subscription that is still billing is cancelled with it, and Pro and items you bought are lost. Your sign-in stays, so the same login still works in other apps. This cannot be undone. Progress saved on this device stays.', confirmLabel: 'Delete' });
     }
-    if (!ok) return Promise.resolve();
+    return asked.then(function (ok) {
+    if (!ok) return;
     return deps.leaderboard.deleteAccount(everywhere ? 'everywhere' : 'app').then(function (res) {
       track('account_event', { action: everywhere ? 'delete_everywhere_requested' : 'delete_requested', ok: !!res.success });
       deps.toast(res.success ? (everywhere ? 'Your login and all your online data were deleted.' : 'Your Dx Dash online data was deleted.') : (res.error || 'Could not delete.'));
       deps.rerender();
+    });
     });
   }, 'btn-outline');
   b.style.cssText = 'color:var(--accent-red);border-color:var(--accent-red);margin-left:8px';

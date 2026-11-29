@@ -110,8 +110,8 @@ test.describe('Settings and screens', () => {
     await page.getByRole('radio', { name: 'Untimed' }).click();
     await page.getByRole('button', { name: /Start exam/ }).click();
     await expect(page.locator('#examContent')).toContainText(/Question 1 of 10/);
-    page.once('dialog', (d) => d.accept());
     await page.getByRole('button', { name: /End exam now/ }).click();
+    await page.locator('.tut-buttons .btn-primary').click(); // (the in-app "Submit your exam?" dialog)
     await expect(page.locator('#examContent')).toContainText(/Exam complete/);
   });
 });

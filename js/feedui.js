@@ -7,6 +7,7 @@
  */
 
 import { createElement, clearElement } from './dom.js';
+import { confirmDialog } from './uihelpers.js';
 import { btn, note } from './friendsdom.js';
 import { fillProfilePicture } from './profileicons.js';
 import { KUDOS, kudosIcon, describeActivity, weeklyRecap, newKudosCount, shareSetting, SHARE_FRIENDS, SHARE_PRIVATE } from './sharing.js';
@@ -226,10 +227,12 @@ export function renderFeedTab(body, ctx) {
       });
       actions.appendChild(lock);
       actions.appendChild(btn('🗑', function () {
-        if (!window.confirm('Delete this post?')) return null;
-        return lb.deleteActivity(e.id).then(function (res) {
-          if (!res.success) { ctx.toast(res.error || 'Could not delete.'); return; }
-          if (card.parentNode) card.parentNode.removeChild(card);
+        return confirmDialog({ title: 'Delete this post?', confirmLabel: 'Delete' }).then(function (yes) {
+          if (!yes) return null;
+          return lb.deleteActivity(e.id).then(function (res) {
+            if (!res.success) { ctx.toast(res.error || 'Could not delete.'); return; }
+            if (card.parentNode) card.parentNode.removeChild(card);
+          });
         });
       }));
       actions.lastChild.setAttribute('aria-label', 'Delete this post');

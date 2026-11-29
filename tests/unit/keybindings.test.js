@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { storage } from '../../js/storage.js';
 import { getKeyBindings, setKey, clearKey, resetKeyBindings, actionForKey, keyLabel, keyProblem, isDefaultBindings, keysPhrase, DEFAULT_KEY_BINDINGS } from '../../js/keybindings.js';
 import { setupInput } from '../../js/game/input.js';
@@ -74,5 +74,18 @@ describe('keybinding analytics only report changes that were made', () => {
     expect(kb.setKey('jump', 0, 'j').ok).toBe(true);
     expect(spy).toHaveBeenCalledWith('keybinding_changed', { action: 'set', key_action: 'jump' });
     spy.mockRestore();
+  });
+});
+
+describe('only the changes are stored', () => {
+  it('changing one action leaves the others on the defaults, so a later default still reaches them', () => {
+    storage.set('keyBindings', {});
+    setKey('jump', 0, 'j');
+    const saved = storage.get('keyBindings');
+    expect(Object.keys(saved)).toContain('jump');
+    expect(Object.keys(saved)).not.toContain('pause');
+    clearKey('pause', 0);
+    clearKey('pause', 1);
+    expect(storage.get('keyBindings').pause).toEqual([]);
   });
 });

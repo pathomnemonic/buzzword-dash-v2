@@ -5,6 +5,7 @@
  */
 
 import { cohorts } from './cohorts.js';
+import { confirmDialog } from './uihelpers.js';
 import { getLeague } from './leagues.js';
 
 function el(tag, className, text) {
@@ -105,8 +106,9 @@ function renderMine(body, refresh) {
       body.appendChild(row);
     });
     body.appendChild(button('Leave cohort', 'btn btn-outline btn-block', function () {
-      if (typeof confirm === 'function' && !confirm('Leave ' + c.name + '?')) return;
-      cohorts.leave().then(function () { refresh(); });
+      confirmDialog({ title: 'Leave ' + c.name + '?', confirmLabel: 'Leave' }).then(function (yes) {
+        if (yes) return cohorts.leave().then(function () { refresh(); });
+      });
     }));
   });
 }

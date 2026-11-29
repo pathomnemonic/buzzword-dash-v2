@@ -93,8 +93,9 @@ describe('Feed tab', () => {
     buttons(root, /Share with friends/)[0].click();
     await flush();
     expect(lb.setActivityVisibility).toHaveBeenLastCalledWith(6, 'friends');
-    window.confirm = () => true;
     root.querySelector('[aria-label="Delete this post"]').click();
+    await flush();
+    document.querySelector('.tut-buttons .btn-primary').click(); // (the in-app "Delete this post?" dialog)
     await flush();
     expect(lb.deleteActivity).toHaveBeenCalledWith(6);
     expect(root.querySelector('[data-event-id="6"]')).toBeNull();

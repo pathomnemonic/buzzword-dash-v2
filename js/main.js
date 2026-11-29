@@ -529,6 +529,11 @@ function configureMultiplayer(client, content) {
 // =========================================================================
 /** Start this week's Gauntlet: the same 30 seeded cards for everyone, with one life. */
 function startTournament() {
+  if (!areCardsReady()) {
+    ui._showToast(loadingLine());
+    loadCards().then(function () { startTournament(); });
+    return;
+  }
   Promise.all([import('./challenge.js'), import('./multiplayer.js')]).then(function (mods) {
     var challenge = mods[0];
     var seed = challenge.tournamentSeed(challenge.isoWeekKey());

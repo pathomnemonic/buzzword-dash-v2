@@ -125,8 +125,9 @@ describe('Friends screen', () => {
     expect(toasts).toContain('Joined Study Crew!');
     expect(text()).toContain('Code GOOD · 4 members');
     expect(document.querySelector('[aria-label="Weekly goal in cards"]')).toBeNull();
-    window.confirm = () => true;
     [...document.querySelectorAll('#root button')].find((b) => b.textContent === 'Leave').click();
+    await flush();
+    document.querySelector('.tut-buttons .btn-primary').click(); // (the in-app "Leave group?" dialog)
     await flush(); await flush(); await flush();
     expect(svc.leaveGroup).toHaveBeenCalledWith('gj');
     expect(text()).toContain('You are not in any groups yet.');
