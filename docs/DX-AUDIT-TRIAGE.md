@@ -26,7 +26,7 @@ Left as is: Bundle 2 H3 (a restore with missing progress fills defaults, but the
 ## Judged not a defect, or deliberate
 - Subject "Deselect All" stores an empty list: the UI reads an empty list as "All subjects" on purpose.
 - Quest ids `q_score1500`, `q_jump5`, `q_blink3` differ from their targets: ids are saved in players' data and cannot be renamed; the titles and descriptions match the targets.
-- 20 title taps: still pays 100,000 coins once per profile, like the Konami code. Remove it before launch if a free grant is not wanted (the operator's call).
+- 20 title taps: closed. the operator ruled it stays as an easter egg (100,000 coins, once per profile, like the Konami code). No change.
 
 ## Still to check (not started)
 The rest of the verified list in the handoff, in this order: Pro H2/H3 and Settings H1/H2 (restore and reset against cloud), SH1 to SH9 (multiplayer), the Backend a/b SQL items (scores write path, invites/friends update policies, `restore_backup_save`, group ownership), the 3D/monster items, and the supplementary Bundle 3/4 items (refunds and subscriptions, A2/A3/A4/A5). The Play screenshot findings and the ORION_PICKUP report-back items are for Orion and the capture pipeline.
