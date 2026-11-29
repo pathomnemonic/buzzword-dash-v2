@@ -43,7 +43,7 @@ var JUMP_VARIANTS = [
   { id: 'fallen_stretcher', builder: buildFallenStretcher,  bounds: { width: 2.0, height: 0.5, depth: 0.8 }, model: 'barrier' },
   { id: 'medical_waste_bin',builder: buildMedicalWasteBin,  bounds: { width: 0.7, height: 0.7, depth: 0.7 }, model: 'bin' },
   // A staff member pushing a gurney toward you: animated, jump over the gurney
-  { id: 'orderly_gurney',    builder: buildGurney,           bounds: { width: 2.2, height: 0.7, depth: 1.2 }, model: 'bed', staff: ['characters/nurse.glb', 'characters/paramedic.glb', 'characters/surgeon.glb'] }
+  { id: 'orderly_gurney',    builder: buildGurney,           bounds: { width: 2.2, height: 0.7, depth: 1.2 }, model: 'bed', staff: ['characters/nurse.glb', 'characters/paramedic.glb'] }
 ];
 
 var SLIDE_VARIANTS = [

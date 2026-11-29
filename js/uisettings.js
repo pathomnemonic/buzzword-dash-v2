@@ -394,6 +394,9 @@ export var settingsMethods = {
             } else {
               setText(packState, 'That did not finish. Check your connection and try again.');
             }
+          }).catch(function () {
+            packBtn.disabled = false;
+            setText(packState, 'That did not finish. Check your connection and try again.');
           });
         });
         applyProLock(packBtn, 'offline_pack');
@@ -1298,12 +1301,24 @@ export var settingsMethods = {
       trackEvent('premium_item', { item: String(item.id).slice(0, 40), action: 'started' });
       buyPremiumItem(item, self._lb()).then(function (r) {
         if (r && r.ok && r.owned) { self._showToast('💎 ' + item.name + ' is yours!'); self.renderShop(); return; }
-        if (r && r.ok) return; // the page is leaving for Stripe
+        if (r && r.ok) {
+          // The page is leaving for Stripe. A browser Back can restore this page from its cache with the button still
+          // reading "Opening checkout…", so put it back when the page is shown again.
+          window.addEventListener('pageshow', function back() {
+            window.removeEventListener('pageshow', back);
+            moneyBtn.disabled = false; armedMoney = false; setText(moneyBtn, '💎 ' + priceText);
+          });
+          return;
+        }
         moneyBtn.disabled = false; armedMoney = false;
         if (r && r.cancelled) { setText(moneyBtn, '💎 ' + priceText); return; }
         trackEvent('premium_item', { item: String(item.id).slice(0, 40), action: 'failed' });
         self._showToast((r && r.error) || 'That did not go through. You have not been charged.', 5000);
         if (!itemsAvailable()) self.renderShop(); else setText(moneyBtn, '💎 ' + priceText);
+      }).catch(function () {
+        // (a rejected call must not leave the button dead on "Opening checkout…")
+        moneyBtn.disabled = false; armedMoney = false; setText(moneyBtn, '💎 ' + priceText);
+        self._showToast('That did not go through. You have not been charged.', 5000);
       });
     });
     return moneyBtn;
