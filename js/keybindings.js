@@ -79,6 +79,12 @@ export function getKeyBindings() {
     var mine = saved && typeof saved === 'object' && Object.prototype.hasOwnProperty.call(saved, a.id) ? cleanList(saved[a.id]) : null;
     out[a.id] = mine !== null ? mine : cleanList(DEFAULT_KEY_BINDINGS[a.id]);
   });
+  // A key does one thing. setKey keeps it that way, but a saved map from a hand-edited file or an older version might
+  // not: the first action in the list keeps a shared key, the others lose it.
+  var claimed = {};
+  KEY_ACTIONS.forEach(function (a) {
+    out[a.id] = out[a.id].filter(function (k) { if (claimed[k]) return false; claimed[k] = true; return true; });
+  });
   return out;
 }
 

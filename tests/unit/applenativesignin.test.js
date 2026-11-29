@@ -50,7 +50,7 @@ describe('native Sign in with Apple (iPhone and iPad)', () => {
     const res = await lb.signInWithProvider('apple', { link: false });
     expect(res).toMatchObject({ success: true, redirected: false });
     expect(calls[0]).toEqual(['idtoken', { provider: 'apple', token: 'tok', nonce: 'raw' }]);
-    await vi.advanceTimersByTimeAsync(600);
+    await vi.advanceTimersByTimeAsync(0);
     expect(calls.find((c) => c[0] === 'fn')).toEqual(['fn', 'pro-checkout', { action: 'apple_code', code: 'code-1234567890' }]);
     expect(calls.find((c) => c[0] === 'browser')).toBeUndefined();
   });

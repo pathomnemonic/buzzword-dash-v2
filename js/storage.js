@@ -981,7 +981,8 @@ class Storage {
     var fav = d.settings.preferredMap;
     if (fav) {
       var favItem = LOCKER_ITEMS.filter(function (i) { return i.type === 'map' && i.name === fav; })[0];
-      if (favItem && d.progression.ownedItems.indexOf(favItem.id) < 0) d.progression.ownedItems.push(favItem.id);
+      // (never a premium map: a favorite written into a file must not be a way to own one)
+      if (favItem && !isPremiumItem(favItem.id) && d.progression.ownedItems.indexOf(favItem.id) < 0) d.progression.ownedItems.push(favItem.id);
     }
 
     // Two badges were once stored under ids that are not in the badge list; move them to the real ids
@@ -2533,6 +2534,9 @@ class Storage {
         });
       }
       prog.paidItems = { uid: '', ids: [], missing: [] };
+      // The one-time "keep the premium maps already reached by level" step must not run from a file: a hand-edited backup
+      // with that flag cleared and a high XP would be granted every premium map free. A device that ran it already has the flag set.
+      prog.premiumKept = true;
     }
     this._keepAside();
     try {

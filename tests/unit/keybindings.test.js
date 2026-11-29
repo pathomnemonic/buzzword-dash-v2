@@ -44,7 +44,7 @@ describe('key bindings', () => {
     storage.set('keyBindings', { jump: 'w', rush: [1, null, 'Shift', 'Shift', 'a', 'b'], pause: 5 });
     const b = getKeyBindings();
     expect(b.jump).toEqual([]);
-    expect(b.rush).toEqual(['Shift', 'a']);
+    expect(b.rush).toEqual(['Shift']); // ('a' is moveLeft's, listed first: a key does one thing)
     expect(b.pause).toEqual([]);
     expect(b.moveLeft).toEqual(['ArrowLeft', 'a']);
   });

@@ -27,3 +27,24 @@ describe('hostile or damaged backups cannot break the app', () => {
     });
   });
 });
+
+describe('a backup cannot grant premium maps by clearing the one-time keep flag', () => {
+  beforeEach(() => { localStorage.clear(); storage.load(); });
+  it('premiumKept is set on restore, so the level based grant never runs from a file', async () => {
+    const { PREMIUM_ITEMS } = await import('../../js/premium.js');
+    const { FEATURES } = await import('../../js/features.js');
+    expect(FEATURES.backend).toBe(true);
+    storage.importBackup(backup({ progression: { xp: 99999999, premiumKept: false, ownedItems: [] } }));
+    expect(storage.data.progression.premiumKept).toBe(true);
+    expect(storage.data.progression.ownedItems.filter((id) => id in PREMIUM_ITEMS)).toEqual([]);
+  });
+
+  it('a favourite map written into a file never makes a premium map owned', async () => {
+    const { LOCKER_ITEMS } = await import('../../js/game/shopdata.js');
+    const { PREMIUM_ITEMS } = await import('../../js/premium.js');
+    const map = LOCKER_ITEMS.filter((i) => i.type === 'map' && i.id in PREMIUM_ITEMS)[0];
+    expect(map).toBeTruthy();
+    storage.importBackup(backup({ settings: { preferredMap: map.name }, progression: { ownedItems: [] } }));
+    expect(storage.data.progression.ownedItems).not.toContain(map.id);
+  });
+});

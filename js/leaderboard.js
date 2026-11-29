@@ -458,7 +458,12 @@ var leaderboard = {
         return _client.auth.signInWithIdToken({ provider: 'apple', token: a.identityToken, nonce: a.nonce }).then(function (res) {
           if (res.error) return { success: false, error: providerError(res.error, 'Apple', false) };
           // Keep a revocable token server side (an App Store rule for deleting the account); never blocks signing in.
-          if (a.authorizationCode) setTimeout(function () { leaderboard.proFunction('apple_code', { code: a.authorizationCode }); }, 500);
+          // (sent at once, with one retry: the code is single use and short lived, so a delayed send that the app never
+          // reaches would leave an Apple login that deleting the account could not revoke)
+          if (a.authorizationCode) {
+            var sendCode = function () { return leaderboard.proFunction('apple_code', { code: a.authorizationCode }); };
+            sendCode().then(function (r) { if (r && r.error) setTimeout(function () { sendCode(); }, 4000); }, function () { setTimeout(function () { sendCode(); }, 4000); });
+          }
           return { success: true, redirected: false, error: null };
         });
       }).catch(function (e) {
