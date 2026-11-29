@@ -44,7 +44,6 @@ export function normalizeKey(key) {
 
 /** Why a key cannot be used, or '' when it can. */
 export function keyProblem(action, key) {
-  track('keybinding_changed', { action: key ? 'set' : 'cleared', key_action: String(action) });
   var k = normalizeKey(key);
   if (!k) return 'That key cannot be used.';
   if (RESERVED.indexOf(k) >= 0) return 'That key is used by the page itself. Pick another.';
@@ -128,6 +127,7 @@ export function setKey(action, slot, key) {
   mine = slots.filter(Boolean);
   now[action] = mine;
   save(now);
+  track('keybinding_changed', { action: 'set', key_action: String(action) }); // (only a change that was accepted)
   return { ok: true, tookFrom: tookFrom || undefined };
 }
 
@@ -138,6 +138,7 @@ export function clearKey(action, slot) {
   slots[Math.min(Math.max(0, slot | 0), 1)] = '';
   now[action] = slots.filter(Boolean);
   save(now);
+  track('keybinding_changed', { action: 'cleared', key_action: String(action) });
 }
 
 /** Back to the defaults for everything. */

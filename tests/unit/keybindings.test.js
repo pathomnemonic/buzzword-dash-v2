@@ -63,3 +63,16 @@ describe('key bindings', () => {
     off();
   });
 });
+
+describe('keybinding analytics only report changes that were made', () => {
+  it('a rejected key is not tracked, an accepted one is', async () => {
+    const analytics = await import('../../js/analytics/index.js');
+    const spy = vi.spyOn(analytics, 'track').mockImplementation(() => {});
+    const kb = await import('../../js/keybindings.js');
+    expect(kb.setKey('jump', 0, 'F5').ok).toBe(false);
+    expect(spy).not.toHaveBeenCalled();
+    expect(kb.setKey('jump', 0, 'j').ok).toBe(true);
+    expect(spy).toHaveBeenCalledWith('keybinding_changed', { action: 'set', key_action: 'jump' });
+    spy.mockRestore();
+  });
+});

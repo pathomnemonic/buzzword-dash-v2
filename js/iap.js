@@ -84,7 +84,9 @@ export function createIap(deps) {
       var offer = prod && bestOffer(prod);
       if (!offer || !offer.pricingPhases || !offer.pricingPhases.length) return null;
       var phases = offer.pricingPhases;
-      var paid = phases.filter(function (p) { return p.paymentMode !== 'FreeTrial'; })[0] || phases[phases.length - 1];
+      // The regular price is the phase that repeats for good (the last one); an intro discount before it is not the price
+      var paid = phases.filter(function (p) { return p.recurrenceMode === 'INFINITE_RECURRING'; })[0] ||
+        phases.filter(function (p) { return p.paymentMode !== 'FreeTrial'; }).pop() || phases[phases.length - 1];
       var trial = phases.filter(function (p) { return p.paymentMode === 'FreeTrial'; })[0];
       return { price: paid.price || '', micros: paid.priceMicros || 0, currency: paid.currency || '', period: paid.billingPeriod || '', trialDays: trial ? isoDays(trial.billingPeriod) : 0 };
     },
