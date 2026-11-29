@@ -242,3 +242,15 @@ describe('the Surprise me colors', () => {
     expect(storage.get('uiTheme')).toBe('auto');
   });
 });
+
+describe('card reports', () => {
+  it('a report is stored where the export reads it, with its reason and text', () => {
+    localStorage.clear();
+    storage.load();
+    storage.addCardReport('c9', 'wrong_answer', 'the answer is B');
+    const stored = storage.get('cardReports');
+    expect(stored).toHaveLength(1);
+    expect(stored[0]).toMatchObject({ cardId: 'c9', reason: 'wrong_answer', text: 'the answer is B' });
+    expect(typeof stored[0].date).toBe('number');
+  });
+});

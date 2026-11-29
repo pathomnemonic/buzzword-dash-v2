@@ -1826,7 +1826,10 @@ class UI {
     });
     var json = JSON.stringify(enriched, null, 2);
     var blob = new Blob([json], { type: 'application/json' });
-    saveFile(blob, 'dx-dash-card-reports.json');
+    var selfReports = this;
+    saveFile(blob, 'dx-dash-card-reports.json').then(function (how) {
+      selfReports._showToast(how === 'failed' ? 'Could not save the reports.' : (how === 'cancelled' ? 'Save cancelled.' : (how === 'shared' ? 'Choose where to save the reports.' : 'Card reports saved.')));
+    });
   }
 
   downloadBackup() {

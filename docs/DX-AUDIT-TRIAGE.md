@@ -29,6 +29,12 @@ Left as is: B9 and Settings M5 (the archived Classic heroes and vehicles are hid
 Fixed: Part 2b item 4 sub claim (`characters/surgeon.glb` was in the staffed gurney list but is not shipped; removed, and a test now checks every staff model file exists), Settings M3/M4 (a rejected checkout call or offline pack download no longer leaves the button dead; the checkout button resets when a browser Back restores the page).
 Checked and already fine: Bundle 4 A5 (obstacles are placed in any lane on purpose and carry no answer information), A8 (the reconcile tool expands the dispute), the Orion pickup item 2 (the streak chip and goal names already start with the visible text), SH13, SH16, the FSRS missing-difficulty case, the Anki and import Lows, the single master volume use.
 
+## Pickup note report-backs (Nov 29)
+- F2 daily reward: coins are credited (`storage.addCoins`) before the dialog is scheduled; the dialog shows the login streak (`loginStreak`, a separate counter from the study streak), not the study streak. Matches the design.
+- F8 locker dots: `newlyAffordable` over `LOCKER_ITEMS` flags nothing at 0 or 100 coins and 9 items at 500 (hats, trails, gear, clothing, a buddy), all unowned coin items. Archived, delisted and money-only items (price set to 0) are never flagged. No offending item id found; a wrong dot would come from the saved `lockerSeen` list, not the logic.
+- F14 report export: a report is stored in `cardReports` (`addCardReport`, covered by a new test) before the server send, and the export reads that list. The export gave no feedback after saving; it now toasts like the backup does.
+- Q16: the `explanations` gate (8 a day) is called in one place, `UI.showFeedback` (ui.js), for a miss in Study mode and the tutorial. Flashcards (`uistudy.js`) and the end-of-run review show the teaching point and the why text with no gate call, so the free cap does not apply there. The gate decision is the owner's.
+
 ## Not in the code (the claim does not match any live code)
 - `normalizeScore` and `getAccount`: no such functions exist, so the supplementary Bundle 1/2 H1 and H2 cite code that is not in the repo. Bundle 3 H1 and Bundle 4 A9 (apostrophe syntax errors in test files) are the known bundle-flattening artifact: the suite parses and passes.
 - A7 `getNextSkin` "owns omitted means all owned": the default only affects maps whose unlock is level-based; refuted in the verification as well.
