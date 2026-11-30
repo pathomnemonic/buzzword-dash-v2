@@ -7,6 +7,7 @@
 import { createAnalytics } from './core.js';
 import { collectContext } from './context.js';
 import { parseTouch, recordTouch, firstTouch, lastTouch, refCodeFor, decorateShareUrl } from './attribution.js';
+import { getShareRef } from '../referral.js';
 import { createExperiments } from './experiments.js';
 import { analyticsEndpoint, appVersion } from './backend.js';
 
@@ -100,9 +101,15 @@ export function variant(name) {
   return analytics.consentState() === 'granted' ? experiments.getVariant(name) : '';
 }
 
-/** A share link with campaign tags and this install's referral code. */
+/** A share link with campaign tags and this player's referral code (their install hash until they sign in and referral.js caches the real one). */
 export function shareLink(url, kind) {
-  try { return decorateShareUrl(url, { kind: kind, refCode: refCodeFor(analytics.installId()) }); } catch (e) { return url; }
+  try { return decorateShareUrl(url, { kind: kind, refCode: getShareRef(analytics.installId()) }); } catch (e) { return url; }
 }
+
+/** The stored first touch, for the referral claim once a real account exists (js/referral.js). */
+export function getReferralTouch() { return firstTouch(store); }
+
+/** The analytics store, where the referral claim notes its outcome (js/referral.js). */
+export function getReferralStore() { return store; }
 
 export { getContext };

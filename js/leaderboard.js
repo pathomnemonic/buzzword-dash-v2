@@ -39,6 +39,7 @@
 import { getAuthRedirectUrl, parseAuthLink, isNative } from './native.js';
 import { AUTH_PROVIDERS, providerOf } from './authproviders.js';
 import { nativeAppleAvailable, authorizeWithApple, isAppleCancel } from './applenative.js';
+import { fetchMyReferral, claimReferral as claimReferralWithRpc } from './referral.js';
 
 var SUPABASE_URL = 'YOUR_SUPABASE_URL';
 var SUPABASE_ANON_KEY = 'YOUR_SUPABASE_ANON_KEY';
@@ -1364,6 +1365,18 @@ var leaderboard = {
       var d = r.data;
       return d && typeof d === 'object' && !Array.isArray(d) ? d : { ok: false, error: 'Could not check that code.' };
     });
+  },
+
+  // ===== REFERRALS (database/referral.sql, js/referral.js) =====
+
+  /** My referral code and how it is doing. Resolves to {code, joined, earnedDays} or null; also caches the code for share links. */
+  getMyReferral: function () {
+    return fetchMyReferral(function (name, args) { return leaderboard._rpc(name, args); });
+  },
+
+  /** Join through a friend's referral code: both sides get 30 days of Pro. Resolves to {ok, days, until} or {ok: false, error}. */
+  claimReferral: function (code) {
+    return claimReferralWithRpc(function (name, args) { return leaderboard._rpc(name, args); }, code);
   },
 
   // ===== TOURNAMENT STANDING =====

@@ -9,6 +9,9 @@ import { isNative } from './native.js';
 import { openExternal } from './platform.js';
 import { track } from './analytics/index.js';
 import { variant } from './analytics/index.js';
+import { shareLink } from './analytics/index.js';
+import { shareText } from './platform.js';
+import { appPublicUrl } from './publicurl.js';
 import { getIap } from './iap.js';
 import { proLive, isPro, checkGate, proStatus, proPlans, buyPlan, restorePro, redeemCode, refreshPro, startProTrial, proWebUrl, webCheckoutEnabled, webPlans, webBuy, webManage, hasAccount, canCancel, cancelSubscription, trialAvailable, subscriptionState, proGiftState, PRO_FEATURES, libraryUnlocked } from './pro.js';
 import { libraryCounts } from './cardhub.js';
@@ -335,6 +338,67 @@ export function renderRedeemRow(container) {
         if (r && r.needsAccount) _openAccount();
       }
     });
+  });
+  row.appendChild(input); row.appendChild(go);
+  body.appendChild(row); body.appendChild(msg);
+  d.appendChild(body);
+  container.appendChild(d);
+}
+
+/**
+ * "Invite a friend" in Settings → About & help, folded away beside the redeem code (the Pro popup itself holds no
+ * code field, so the two code flows live together here): your own code with a share button, how many friends have
+ * joined through it and the months that earned, and a field to enter a friend's code. When a friend joins through
+ * your code you each get 30 days of Pro (database/referral.sql).
+ */
+export function renderReferralRow(container) {
+  if (!container || !proLive()) return;
+  var d = createElement('details', { className: 'redeem-fold', attributes: { 'data-setting': 'referral' } });
+  d.appendChild(createElement('summary', { text: 'Invite a friend: you both get a month of Pro' }));
+  var body = createElement('div', { className: 'redeem-body' });
+  body.appendChild(createElement('p', { className: 'setting-sublabel', text: 'Send a friend your link or code. When they join with it, you each get 30 days of Pro free.' }));
+  var mine = createElement('div', { className: 'setting-sublabel', attributes: { role: 'status', id: 'referralMine' } });
+  setText(mine, 'Loading your code…');
+  body.appendChild(mine);
+  var shareBtn = createElement('button', { className: 'btn btn-gold btn-sm', text: 'Share my link', attributes: { type: 'button', id: 'referralShareBtn' } });
+  shareBtn.disabled = true;
+  shareBtn.addEventListener('click', function () {
+    var url = appPublicUrl();
+    shareText({ title: 'Dx Dash', text: 'Come play Dx Dash with me: join with my link and we both get a month of Pro free.', url: url ? shareLink(url, 'referral') : undefined, kind: 'referral', surface: 'settings' }).then(function (how) {
+      if (how === 'copied') setText(mine, 'Link copied. Send it to a friend!');
+      else if (how === 'failed') setText(mine, 'Sharing did not work here. Your code is in the line above: a friend can type it in instead.');
+    });
+  });
+  body.appendChild(shareBtn);
+  body.appendChild(createElement('p', { className: 'setting-sublabel', text: 'Got a code from a friend? Enter it here instead. It works once, for one account with a login.' }));
+  var row = createElement('div');
+  row.style.cssText = 'display:flex;gap:6px;margin-top:6px';
+  var input = createElement('input', { attributes: { type: 'text', placeholder: "Friend's code", 'aria-label': 'Referral code', maxlength: '32', autocapitalize: 'none', autocomplete: 'off', id: 'referralInput' } });
+  input.style.cssText = 'flex:1;padding:8px;border-radius:8px;background:rgba(30,15,70,.8);color:#fff;border:1px solid rgba(187,102,255,.3)';
+  var go = createElement('button', { className: 'btn btn-outline btn-sm', text: 'Claim', attributes: { type: 'button', id: 'referralClaimBtn' } });
+  var msg = createElement('div', { className: 'setting-sublabel', attributes: { role: 'status' } });
+  var fillMine = function (info) {
+    if (!info) { setText(mine, 'Create a free account first (Friends → Account), so your code is tied to you.'); return; }
+    shareBtn.disabled = false;
+    var months = Math.round((info.earnedDays || 0) / 30);
+    setText(mine, 'Your code: ' + info.code + (info.joined ? ' · ' + info.joined + (info.joined === 1 ? ' friend has' : ' friends have') + ' joined · ' + months + (months === 1 ? ' month' : ' months') + ' of Pro earned' : ' · no friends have joined yet'));
+  };
+  if (_lb && _lb.getMyReferral) _lb.getMyReferral().then(fillMine).catch(function () { fillMine(null); });
+  else fillMine(null);
+  go.addEventListener('click', function () {
+    if (!input.value.trim()) return;
+    if (!_lb || !_lb.claimReferral) { setText(msg, 'Referrals need an account. Sign in first.'); return; }
+    go.disabled = true;
+    _lb.claimReferral(input.value).then(function (r) {
+      if (r && r.ok) {
+        track('paywall_action', { action: 'referral_ok', trigger: 'settings' });
+        setText(msg, 'Done! You and your friend each got 30 days of Pro. 🎉');
+        input.value = '';
+        return refreshPro({ lb: _lb }).then(function () { if (_lb.getMyReferral) return _lb.getMyReferral().then(fillMine); });
+      }
+      track('paywall_action', { action: 'referral_failed', trigger: 'settings' });
+      setText(msg, (r && r.error) || 'That code is not valid.');
+    }).then(function () { go.disabled = false; }, function () { go.disabled = false; });
   });
   row.appendChild(input); row.appendChild(go);
   body.appendChild(row); body.appendChild(msg);

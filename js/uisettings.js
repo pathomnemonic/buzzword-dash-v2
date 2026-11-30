@@ -6,7 +6,7 @@
  */
 
 import { requireGate, proGiftState, buyPremiumItem, itemPriceLabel, itemsAvailable, probeItems, hasAccount } from './pro.js';
-import { renderProTab, renderRedeemRow, applyProLock } from './proui.js';
+import { renderProTab, renderRedeemRow, renderReferralRow, applyProLock } from './proui.js';
 import { tipJarReady } from './tipjar.js';
 import { openTipJar } from './tipui.js';
 import { track as trackEvent } from './analytics/index.js';
@@ -599,6 +599,7 @@ export var settingsMethods = {
         content.appendChild(tipRow);
       }
       renderRedeemRow(content); // folded away at the very bottom, and only once Pro is switched on
+      renderReferralRow(content); // invite a friend, beside the redeem code
     }
 
     this.applySettings();

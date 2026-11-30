@@ -188,6 +188,11 @@ replacing it. Codes can have an end date.
 `SELECT * FROM pro_v_redemptions;` (which account used which code, and when).
 
 
+## Referrals
+
+Every player with an account has a referral code (12 hex characters, made by `my_referral()` in `database/referral.sql`, run after `pro.sql`). Share links carry it as `?r=<code>`, so a friend who joins through the link is claimed automatically once their account exists; a code can also be typed in by hand in Settings → About & help ("Invite a friend"), beside the redeem code. When a new player joins through a code, **both** sides get **30 days of Pro** (`pro_grant`, source `referral`). A player can be the referred side only once, ever; there is no limit on how many friends a referrer can bring. Codes belong to accounts with a login, never guests, and guessing is limited by the same 10 failed tries an hour as redeem codes. Seeing what happened: `SELECT * FROM referral_v_list;` (code, referrer, referred, when). Deleting an account removes its code and its referrals (`pro_forget_user` covers the referral tables once `referral.sql` has run).
+
+
 ## Safety updates (read before going live)
 
 After updating the code, run the database files again in order (`schema.sql`, `policies.sql`, any of `cohorts.sql`, `discovery.sql`, `pro.sql`, `analytics*.sql`), then **`lockdown.sql`**, then **`audit.sql`** (it must return no rows), and redeploy `pro-checkout` and `stripe-webhook`. In Stripe add the webhook events `checkout.session.async_payment_succeeded`, `charge.dispute.created`, `charge.dispute.updated` and `charge.dispute.closed` to the existing ones. See `docs/SECURITY.md` for the full checklist.

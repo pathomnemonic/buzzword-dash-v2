@@ -23,7 +23,8 @@ import { GATE_FEATURES } from './proconfig.js';
 import { getIap } from './iap.js';
 import { storage } from './storage.js';
 import { isNative, getNativePlatform } from './native.js';
-import { track } from './analytics/index.js';
+import { track, getReferralTouch, getReferralStore } from './analytics/index.js';
+import { fetchMyReferral, claimFromFirstTouch } from './referral.js';
 import { PREMIUM_ITEMS, itemProductId, premiumCents, formatUsd } from './premium.js';
 
 var CACHE_KEY = 'dx_pro';
@@ -333,6 +334,22 @@ export function refreshPro(deps) {
       else if (r.library) libraryServer = true;
       if (r && r.active) found.push({ source: r.source === 'code' ? 'code' : 'server', active: true, until: r.until ? new Date(r.until).getTime() : undefined, plan: r.plan, trial: !!r.trial, since: r.since ? new Date(r.since).getTime() : undefined });
     }).catch(function () { /* offline */ }));
+    // Referrals ride along with the Pro sync: fetch my code (it is cached, so share links carry it from now on),
+    // and if this player arrived through a friend's link, claim it once now that a real account exists — a claim
+    // grants both sides 30 days, so Pro is asked again and the fresh answer joins `found` before it is combined.
+    if (lb._rpc) {
+      var referralRpc = function (name, args) { return lb._rpc(name, args); };
+      jobs.push(fetchMyReferral(referralRpc).then(function (info) {
+        if (!info) return null; // signed out, a guest, or offline: nothing to claim, share links keep the install hash
+        return claimFromFirstTouch(referralRpc, getReferralTouch(), getReferralStore()).then(function (res) {
+          if (!res || !res.ok) return null;
+          return lb.getMyPro().then(function (r2) {
+            if (r2 && !r2.error && r2.active) found.push({ source: 'server', active: true, until: r2.until ? new Date(r2.until).getTime() : undefined, plan: r2.plan, trial: !!r2.trial, since: r2.since ? new Date(r2.since).getTime() : undefined });
+            return res;
+          });
+        });
+      }).catch(function () { /* referrals are optional */ }));
+    }
   }
   return Promise.all(jobs).then(function () {
     // This account may have paid for something whose payment event never reached us: ask Stripe (through the checkout
