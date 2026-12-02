@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 
 const A = '11111111-1111-4111-8111-111111111111';
 const B = '22222222-2222-4222-8222-222222222222';
-const ORDER = ['schema', 'policies', 'cohorts', 'discovery', 'pro', 'analytics', 'analytics_views'];
+const ORDER = ['schema', 'policies', 'cohorts', 'discovery', 'pro', 'referral', 'analytics', 'analytics_views'];
 
 async function supabaseLikeDb() {
   const db = new PGlite();
@@ -45,11 +45,11 @@ const callable = async (db, role) => (await db.query(`
 
 // Everything the app is allowed to call. A new function is NOT on this list until someone decides it should be.
 const SIGNED_IN = [
-  'cancel_group_request', 'can_see_activity', 'can_see_post', 'cohort_create', 'cohort_join', 'cohort_kick', 'cohort_leave',
+  'cancel_group_request', 'can_see_activity', 'can_see_post', 'claim_referral', 'cohort_create', 'cohort_join', 'cohort_kick', 'cohort_leave',
   'cohort_search', 'cohort_set_role', 'cohort_war_standings', 'create_group', 'delete_my_account', 'delete_my_dxdash_data', 'delete_my_login_everywhere', 'discover_groups',
   'find_buddies', 'force_save', 'get_feed', 'get_my_pro', 'get_shared_deck', 'give_kudos', 'group_goal_status',
   'group_leaderboard', 'group_requests', 'has_block_between', 'is_group_member', 'join_group', 'join_public_group',
-  'leave_group', 'my_buddy_listing', 'my_cohort', 'my_groups', 'my_recent_kudos', 'publish_deck', 'push_save',
+  'leave_group', 'my_buddy_listing', 'my_cohort', 'my_groups', 'my_recent_kudos', 'my_referral', 'publish_deck', 'push_save',
   'ranked_cancel', 'ranked_find_match', 'ranked_my_stats', 'ranked_poll_match', 'ranked_report', 'ranked_settle_stale',
   'ranked_top', 'redeem_pro_code', 'remove_buddy_listing', 'remove_kudos', 'report_content', 'report_diagnostic',
   'report_study', 'resolve_group_request', 'restore_backup_save', 'school_standings', 'season_standing',
