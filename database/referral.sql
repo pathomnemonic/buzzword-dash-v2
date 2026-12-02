@@ -105,18 +105,13 @@ END $$;
 
 -- Forget a member's referral records when their account is deleted. This replaces the pro.sql version with the
 -- exact same body plus the two referral tables (service role / the delete function only, as before).
+-- The one-argument forget stays the wrapper pro.sql defines (it runs the full two-argument clean-up:
+-- the grants ledger, the redeemed code slots, the lot) and adds the referral rows on top. It must not
+-- grow its own table list again: a hand-copied list here silently dropped the ledger delete before.
 CREATE OR REPLACE FUNCTION pro_forget_user(p_user uuid) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
-  DELETE FROM pro_entitlements WHERE user_id = p_user;
-  DELETE FROM pro_items WHERE user_id = p_user;
-  DELETE FROM pro_library WHERE user_id = p_user;
-  DELETE FROM pro_trials WHERE user_id = p_user;
-  DELETE FROM pro_redemptions WHERE user_id = p_user;
-  DELETE FROM pro_attempts WHERE user_id = p_user;
-  DELETE FROM pro_stripe_customers WHERE user_id = p_user;
-  DELETE FROM apple_tokens WHERE user_id = p_user;
-  DELETE FROM pro_store_purchases WHERE user_id = p_user;
+  PERFORM pro_forget_user(p_user, true);
   DELETE FROM referral_codes WHERE user_id = p_user;
   DELETE FROM referrals WHERE referred_user_id = p_user OR referrer_user_id = p_user;
 END $$;
