@@ -289,21 +289,15 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'days', 30, 'until', new_until);
 END $$;
 
--- Forget a member's push and share records when their account is deleted. This replaces the
--- referral.sql version of pro_forget_user with the exact same body plus the two tables here.
+-- Forget a member's records when their account is deleted. The one argument pro_forget_user
+-- is a wrapper over the two argument version, which clears the payment tables and the
+-- pro_grants ledger and gives the redeemed code slots back; the wrapper adds the referral
+-- rows and the two tables here.
 -- (The foundation tables key off auth.users with delete cascades and need no line here.)
 CREATE OR REPLACE FUNCTION pro_forget_user(p_user uuid) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
-  DELETE FROM pro_entitlements WHERE user_id = p_user;
-  DELETE FROM pro_items WHERE user_id = p_user;
-  DELETE FROM pro_library WHERE user_id = p_user;
-  DELETE FROM pro_trials WHERE user_id = p_user;
-  DELETE FROM pro_redemptions WHERE user_id = p_user;
-  DELETE FROM pro_attempts WHERE user_id = p_user;
-  DELETE FROM pro_stripe_customers WHERE user_id = p_user;
-  DELETE FROM apple_tokens WHERE user_id = p_user;
-  DELETE FROM pro_store_purchases WHERE user_id = p_user;
+  PERFORM pro_forget_user(p_user, true);
   DELETE FROM referral_codes WHERE user_id = p_user;
   DELETE FROM referrals WHERE referred_user_id = p_user OR referrer_user_id = p_user;
   DELETE FROM app_inbox WHERE user_id = p_user;
