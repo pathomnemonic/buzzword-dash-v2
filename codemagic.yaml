@@ -28,7 +28,7 @@ workflows:
       - name: Create the iOS project
         script: |
           npm i --no-save @capacitor/ios @capacitor-community/apple-sign-in   # the native "Sign in with Apple" sheet (iOS only; js/applenative.js)
-          npx cap add ios
+          if [ ! -d ios ]; then npx cap add ios; fi
           npx cap sync ios
           npx capacitor-assets generate --ios
       - name: Orientations (iPhone upright, iPad any way), export compliance, email-link scheme, build number
