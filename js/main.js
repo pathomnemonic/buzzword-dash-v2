@@ -62,6 +62,8 @@ import { FEATURES } from './features.js';
 import { watchBattery } from './battery.js';
 import { appPublicUrl } from './publicurl.js';
 import { syncNativeReminder } from './reminders.js';
+import { renderInboxSection } from './pushshareui.js';
+import { syncStudyDigest } from './pushshare.js';
 import { watchConnection } from './offline.js';
 import { shareSetting, isShareableRun, runPayload, crossedCardMilestone, crossedDayMilestone } from './sharing.js';
 import { LOCKER_ITEMS, QUESTS } from './game/shopdata.js';
@@ -78,7 +80,7 @@ import { maybeAskConsent, analyticsAvailable } from './analyticsui.js';
 import { readNativeBackup, scheduleNativeBackup, flushNativeBackup, clearNativeBackup } from './nativebackup.js';
 import { analytics } from './analytics/index.js';
 import { installAnalytics, reportRunEnd, reportFrame, instrumentLeaderboard } from './analytics/instrument.js';
-import { track as trackEvent } from './analytics/index.js';
+import { track as trackEvent, shareLink } from './analytics/index.js';
 
 // A build with no backend (VITE_NO_BACKEND=1) has no Versus, Friends or leaderboards: CSS hides their buttons.
 if (!FEATURES.backend) document.documentElement.classList.add('no-backend');
@@ -590,7 +592,12 @@ function postActivities(summary, result) {
   if (cards) throttledActivity('milestone', { name: name, cards: cards }, 60000);
   var days = crossedSince('dayMilestoneSeen', storage.getStreakStatus().streak, crossedDayMilestone);
   if (days) throttledActivity('streak_days', { name: name, days: days }, 60000);
+  // The post-run screen offers this milestone as a shareable card (attachPushShare).
+  if (cards) pendingMilestoneCard = { kind: 'cards', value: cards };
+  else if (days) pendingMilestoneCard = { kind: 'days', value: days };
 }
+
+var pendingMilestoneCard = null;
 
 // A finished exam simulation goes to friends' feeds (only for a signed-in player with a public, named profile)
 document.addEventListener('dx:exam-finished', function (e) {
@@ -618,8 +625,39 @@ function challengeBase() {
   return appPublicUrl(); // (inside the phone app the page is https://localhost, which a friend cannot open)
 }
 
-/** Share a challenge link: native share sheet if present, else clipboard. */
+/**
+ * Share a challenge link: native share sheet if present, else clipboard.
+ * Signed in with a real account, the challenge is held by the server first
+ * (database/pushshare.sql): the link carries only an unguessable token, and
+ * finishing it returns the side by side comparison. Signed out, offline, or
+ * on any server failure, the hash link below is used exactly as before.
+ */
 function shareChallenge(challenge) {
+  var lb = leaderboardModule ? leaderboardModule.leaderboard : null;
+  if (!lb || !lb.getUserId || !lb.getUserId() || (lb.getStatus && lb.getStatus().anonymous)) {
+    return shareChallengeHash(challenge);
+  }
+  return import('./pushshare.js').then(function (ps) {
+    return ps.createServerChallenge(function (n, a) { return lb._rpc(n, a); }, {
+      seed: challenge.seed,
+      n: challenge.n,
+      ids: challenge.ids || null,
+      summary: challenge.summary || { score: challenge.myScore || 0 },
+      name: storage.get('profileName') || ''
+    }).then(function (res) {
+      if (!res.ok) return shareChallengeHash(challenge);
+      var url = ps.serverChallengeUrl(challengeBase(), res.token);
+      var text = 'Beat my Dx Dash score of ' + (challenge.myScore || 0) + '!';
+      return shareText({ title: 'Dx Dash challenge', text: text, url: url, kind: 'challenge', surface: 'challenge', score: challenge.myScore || 0 }).then(function (how) {
+        if (how === 'copied') ui._showToast('Challenge link copied — send it to a friend!');
+        else if (how === 'failed') window.prompt('Copy this challenge link:', url);
+      });
+    });
+  }).catch(function () { return shareChallengeHash(challenge); });
+}
+
+/** The original hash link challenge: everything travels in the URL, no server needed. */
+function shareChallengeHash(challenge) {
   return import('./challenge.js').then(function (mod) {
     return import('./multiplayer.js').then(function (mp) {
       var url = mod.buildChallengeUrl(challengeBase(), {
@@ -650,7 +688,10 @@ function showChallengeBanner(challenge) {
   title.textContent = (challenge.from || 'A friend') + ' challenges you!';
   var body = document.createElement('div');
   body.style.cssText = 'font-size:12px;color:var(--text-secondary);margin-bottom:12px';
-  body.textContent = challenge.n + ' questions, same order for both of you. Score to beat: ' + challenge.score.toLocaleString();
+  body.textContent = challenge.n + ' questions, same order for both of you. ' +
+    (challenge.score != null
+      ? 'Score to beat: ' + challenge.score.toLocaleString()
+      : 'Their score is revealed when you finish.');
   var accept = document.createElement('button');
   accept.className = 'btn btn-green btn-block';
   accept.textContent = 'Accept challenge';
@@ -666,16 +707,86 @@ function showChallengeBanner(challenge) {
   dismiss.addEventListener('click', function () { banner.remove(); });
   accept.addEventListener('click', function () {
     banner.remove();
-    activeChallenge = { seed: challenge.seed, n: challenge.n, from: challenge.from, score: challenge.score, ids: challenge.ids || null };
+    activeChallenge = { seed: challenge.seed, n: challenge.n, from: challenge.from, score: challenge.score, ids: challenge.ids || null, serverToken: challenge.serverToken || null };
     startMode('challenge');
   });
 }
 
-/** Handle a #c= link on load. */
+/**
+ * Resolve a server challenge token through the server and offer it in the
+ * banner. Used by the load time link handler, by push taps, and by warm
+ * universal link opens. Waits briefly for the lazy leaderboard to arrive.
+ */
+function openServerChallenge(token) {
+  var waited = 0;
+  var resolveWhenReady = function () {
+    var lb = leaderboardModule ? leaderboardModule.leaderboard : null;
+    if (!lb && waited < 8000) { waited += 400; setTimeout(resolveWhenReady, 400); return; }
+    if (!lb) { ui._showToast('That challenge needs the app online. Try again in a moment.'); return; }
+    import('./pushshare.js').then(function (ps) {
+      return lb.init().then(function () {
+        return ps.resolveServerChallenge(function (n, a) { return lb._rpc(n, a); }, token);
+      }).then(function (res) {
+        if (!res.ok) { ui._showToast(res.error || 'That challenge is not available any more.'); return; }
+        if (res.challenge.completed) { ui._showToast('That challenge has already been played.'); return; }
+        showChallengeBanner(res.challenge);
+      });
+    }).catch(function (e) {
+      reportError(e, { system: 'challenge', operation: 'resolveServer', recoverable: true });
+    });
+  };
+  resolveWhenReady();
+}
+
+/**
+ * Push taps and warm app opens land here. Push data carries route
+ * '/dx?c=<token>' (the foundation's route dispatch passes the whole string,
+ * so the token rides inside it). Universal links arrive as full URLs through
+ * the App plugin: their query carries the token, which the foundation's
+ * pathname only helper would drop, so this listener reads the URL itself.
+ */
+function wirePushRoutes() {
+  import('./pushshare/index.js').then(function (ps) {
+    return ps.onNotificationRoute({
+      '/dx': function (route) {
+        var token = ps2token(route);
+        if (token) openServerChallenge(token);
+      }
+    });
+  }).catch(function () { /* push routing is optional; links still work on load */ });
+  import('@capacitor/app').then(function (mod) {
+    mod.App.addListener('appUrlOpen', function (event) {
+      var token = ps2token(event && event.url);
+      if (token) {
+        trackEvent('deep_link_opened', { kind: 'challenge_server' });
+        openServerChallenge(token);
+      }
+    });
+  }).catch(function () { /* web and older shells have no appUrlOpen */ });
+  function ps2token(text) {
+    var m = /[?&]c=([0-9a-f]{40})(?:&|$)/.exec(String(text || ''));
+    return m ? m[1] : null;
+  }
+}
+
+/** Handle a #c= link on load, and a server challenge token (?c=) with it. */
 function handleChallengeLink() {
   // Read the hash now, synchronously: it is cleared below (and by later
   // navigation), so reading it after the async imports could find it gone.
   var rawHash = window.location.hash;
+  // A server challenge arrives as /dx?c=<token>: resolve it through the server
+  // (the payload is the seed and card ids only) once the leaderboard is ready.
+  var serverToken = null;
+  try {
+    var m = /[?&]c=([0-9a-f]{40})(?:&|$)/.exec(window.location.search || '');
+    if (m) serverToken = m[1];
+  } catch (e) { /* no search string to read */ }
+  if (serverToken) {
+    history.replaceState(null, '', window.location.pathname);
+    trackEvent('deep_link_opened', { kind: 'challenge_server' });
+    openServerChallenge(serverToken);
+    return;
+  }
   import('./challenge.js').then(function (mod) {
     var challenge = mod.parseChallengeHash(rawHash);
     if (!challenge) return;
@@ -900,13 +1011,52 @@ function attachGauntletResult() {
   });
 }
 
-function attachChallengeResult(finalScore) {
+function attachChallengeResult(finalScore, game) {
   var content = document.getElementById('postRunContent');
   if (!content || !activeChallenge) return;
   var box = document.createElement('div');
   box.style.cssText = 'margin:12px 0;padding:12px;border-radius:12px;border:2px solid var(--accent-gold);text-align:center';
   var headline = document.createElement('div');
   headline.style.cssText = 'font-size:14px;font-weight:800';
+  if (activeChallenge.serverToken) {
+    // A server held challenge: the comparison comes back from complete_challenge,
+    // and only now — the creator's result is never shown before the recipient plays.
+    headline.textContent = 'Saving your result…';
+    box.appendChild(headline);
+    content.insertBefore(box, content.children[1] || null);
+    var lb = leaderboardModule ? leaderboardModule.leaderboard : null;
+    if (!lb) { headline.textContent = 'Challenge complete: ' + finalScore.toLocaleString() + ' points'; return; }
+    import('./pushshare.js').then(function (ps) {
+      return ps.completeServerChallenge(
+        function (n, a) { return lb._rpc(n, a); },
+        activeChallenge.serverToken,
+        { score: finalScore, correct: game ? game.correct : 0, wrong: game ? game.wrong : 0, bestStreak: game ? game.bestStreak : 0 },
+        storage.get('profileName') || ''
+      ).then(function (res) {
+        if (!res.ok) { headline.textContent = 'Challenge complete: ' + finalScore.toLocaleString() + ' points'; return; }
+        var cmp = ps.comparisonRows(res.creator, res.recipient, res.from);
+        headline.textContent = cmp.verdict;
+        var table = document.createElement('div');
+        table.style.cssText = 'margin-top:8px;font-size:12px';
+        var head = document.createElement('div');
+        head.style.cssText = 'display:flex;justify-content:space-between;font-weight:700;color:var(--text-secondary)';
+        head.appendChild(document.createElement('span'));
+        var c1 = document.createElement('span'); c1.textContent = res.from || 'Friend'; head.appendChild(c1);
+        var c2 = document.createElement('span'); c2.textContent = 'You'; head.appendChild(c2);
+        table.appendChild(head);
+        cmp.rows.forEach(function (row) {
+          var line = document.createElement('div');
+          line.style.cssText = 'display:flex;justify-content:space-between;margin-top:2px';
+          var l = document.createElement('span'); l.textContent = row.label; line.appendChild(l);
+          var a = document.createElement('span'); a.textContent = row.creator; line.appendChild(a);
+          var b = document.createElement('span'); b.textContent = row.recipient; line.appendChild(b);
+          table.appendChild(line);
+        });
+        box.appendChild(table);
+      });
+    }).catch(function () { headline.textContent = 'Challenge complete: ' + finalScore.toLocaleString() + ' points'; });
+    return;
+  }
   // Only a real number is a score to beat: an undefined one (a challenge
   // link that carried none) made the difference NaN, and NaN fell through
   // to the tie headline.
@@ -923,10 +1073,74 @@ function attachChallengeResult(finalScore) {
   share.className = 'btn btn-gold btn-block';
   share.style.marginTop = '8px';
   share.textContent = '\uD83D\uDCE4 Share a challenge with your score';
-  var snapshot = { seed: activeChallenge.seed, n: activeChallenge.n, myScore: finalScore, ids: activeChallenge.ids || null };
+  var snapshot = {
+    seed: activeChallenge.seed, n: activeChallenge.n, myScore: finalScore, ids: activeChallenge.ids || null,
+    summary: { score: finalScore, correct: game ? game.correct : 0, wrong: game ? game.wrong : 0, bestStreak: game ? game.bestStreak : 0 }
+  };
   share.addEventListener('click', function () { shareChallenge(snapshot); });
   box.appendChild(share);
   content.insertBefore(box, content.children[1] || null);
+}
+
+/**
+ * Post-run push and share row: the spoiler free result grid (text) and a case
+ * result card (image), both shared only on tap through js/pushshare.js.
+ */
+function attachPushShare(game) {
+  var content = document.getElementById('postRunContent');
+  if (!content || !game.runCards || game.runCards.length === 0) return;
+  var MODE_LABELS = { endless: 'Endless', daily: 'Daily 15', study: 'Study', weakness: 'Weakness', tournament: 'Weekly Gauntlet', challenge: 'Friend challenge' };
+  var row = document.createElement('div');
+  row.style.cssText = 'display:flex;gap:8px;margin:12px 0';
+  var gridBtn = document.createElement('button');
+  gridBtn.className = 'btn btn-outline btn-block';
+  gridBtn.textContent = '🟩 Share result grid';
+  gridBtn.addEventListener('click', function () {
+    import('./pushshare.js').then(function (ps) {
+      var url = null;
+      try { url = shareLink(appPublicUrl(), 'referral'); } catch (e) { /* the grid still shares without a link */ }
+      return ps.shareResultGrid(game.runCards, {
+        modeLabel: MODE_LABELS[game.mode] || 'Run',
+        score: game.score, correct: game.correct, wrong: game.wrong
+      }, url);
+    }).then(function (how) {
+      if (how === 'clipboard') ui._showToast('Result grid copied — paste it anywhere to share.');
+    }).catch(function () { ui._showToast('Could not share the result grid here.'); });
+  });
+  row.appendChild(gridBtn);
+  var cardBtn = document.createElement('button');
+  cardBtn.className = 'btn btn-outline btn-block';
+  cardBtn.textContent = '🃏 Share a case card';
+  cardBtn.addEventListener('click', function () {
+    var best = null;
+    game.runCards.forEach(function (r) {
+      if (r && r.ok && (!best || (r.scoreAwarded || 0) > (best.scoreAwarded || 0))) best = r;
+    });
+    var encounter = best || game.runCards[game.runCards.length - 1];
+    import('./pushshare.js').then(function (ps) {
+      return ps.shareCaseResultCard(encounter, { speed: game.userSpeed });
+    }).then(function (how) {
+      if (how === 'clipboard') ui._showToast('Case card copied as text — the image needs the phone app or a share sheet.');
+    }).catch(function () { ui._showToast('Could not make the case card here.'); });
+  });
+  row.appendChild(cardBtn);
+  content.appendChild(row);
+  if (pendingMilestoneCard) {
+    var milestone = pendingMilestoneCard;
+    pendingMilestoneCard = null;
+    var mBtn = document.createElement('button');
+    mBtn.className = 'btn btn-gold btn-block';
+    mBtn.style.marginTop = '8px';
+    mBtn.textContent = '🎓 Share milestone card: ' + milestone.value.toLocaleString() + (milestone.kind === 'days' ? ' days of studying' : ' cards met');
+    mBtn.addEventListener('click', function () {
+      import('./pushshare.js').then(function (ps) {
+        return ps.shareMilestoneCard(milestone.kind, milestone.value);
+      }).then(function (how) {
+        if (how === 'clipboard') ui._showToast('Milestone card copied as text — the image needs the phone app or a share sheet.');
+      }).catch(function () { ui._showToast('Could not make the milestone card here.'); });
+    });
+    content.appendChild(mBtn);
+  }
 }
 
 /** Play a list of cards in the runner (the study plan's "Run it" button). */
@@ -1329,6 +1543,15 @@ function fillProfileAccount() {
     toast: function (msg) { ui._showToast(msg); },
     rerender: function () { fillProfileAccount(); if (profileCorner) profileCorner.refresh(); }
   });
+  // The inbox fold under the account section (js/pushshareui.js)
+  var inboxMount = document.getElementById('pushInboxMount');
+  if (inboxMount) {
+    while (inboxMount.firstChild) inboxMount.removeChild(inboxMount.firstChild);
+    renderInboxSection(inboxMount, {
+      getLeaderboard: function () { return lb; },
+      toast: function (msg) { ui._showToast(msg); }
+    });
+  }
   // The one-line state beside the folded Account row
   var stateEl = document.getElementById('profileAccountState');
   if (stateEl) {
@@ -1679,7 +1902,8 @@ function init() {
     attachShareImage();
     attachTipPrompt();
     attachReviewTip();
-    if (game.mode === 'challenge') attachChallengeResult(game.score);
+    if (game.mode === 'challenge') attachChallengeResult(game.score, game);
+    attachPushShare(game);
     if (game.mode === 'tournament') attachGauntletResult();
 
     // Wire post-run buttons
@@ -2091,6 +2315,7 @@ function init() {
 
   // Challenge links and the Challenge button
   handleChallengeLink();
+  wirePushRoutes();
   var tournamentBtn = document.getElementById('tournamentBtn');
   // Route through startMode like every other play entry point, so the
   // cards ready check applies: startTournament alone could begin against
@@ -2175,6 +2400,8 @@ function init() {
 }
 
 function checkStudyReminder() {
+  // The study digest rides the same check: one local reminder a day, only when review is due.
+  syncStudyDigest({ enabled: !!storage.get('studyDigest'), hour: storage.get('reminderHour') || 19, dueCount: storage.getDueCount() });
   // Inside the app the phone itself holds the next reminder (it also arrives when the app is closed)
   if (isNative()) {
     var buddy = currentPal();

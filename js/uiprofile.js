@@ -312,6 +312,9 @@ export var profileMethods = {
     });
     container.appendChild(badgeSection);
 
+    // The inbox mount: main.js fills it on dx:profile-opened, like the account section
+    container.appendChild(createElement('div', { attributes: { id: 'pushInboxMount' } }));
+
     this.renderCalendar();
     document.dispatchEvent(new CustomEvent('dx:profile-opened')); // main.js fills the account section
   },

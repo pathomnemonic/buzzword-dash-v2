@@ -7,6 +7,7 @@
 
 import { requireGate, proGiftState, buyPremiumItem, itemPriceLabel, itemsAvailable, probeItems, hasAccount } from './pro.js';
 import { renderProTab, renderRedeemRow, renderReferralRow, applyProLock } from './proui.js';
+import { renderPushSettings } from './pushshareui.js';
 import { tipJarReady } from './tipjar.js';
 import { openTipJar } from './tipui.js';
 import { track as trackEvent } from './analytics/index.js';
@@ -351,6 +352,11 @@ export var settingsMethods = {
     if (current.id === 'study') {
       // Anki import container (mount point for the importer)
       content.appendChild(createElement('div', { attributes: { id: 'ankiImportContainer' } }));
+      // Push notification preferences and the study digest (js/pushshareui.js)
+      renderPushSettings(content, {
+        getLeaderboard: function () { return typeof self.getLeaderboard === 'function' ? self.getLeaderboard() : null; },
+        toast: function (m) { self._showToast(m); }
+      });
     }
 
     if (current.id === 'rules') {
