@@ -2062,7 +2062,12 @@ body:not(.in-game) #noticeDock { bottom: calc(var(--safe-bottom, 0px) + 80px); }
 .play-section .btn-play { position: relative; overflow: visible; animation: playBreathe 2.6s ease-in-out infinite; }
 .play-section .btn-play::before { content: ''; position: absolute; inset: -9px; border-radius: 50%; border: 3px solid rgba(255, 255, 255, .55); opacity: 0; animation: playRing 2.6s ease-out infinite; pointer-events: none; }
 /* a glow only: the button itself never moves, so it is easy to hit (and tests can click it) */
-@keyframes playBreathe { 0%, 100% { filter: drop-shadow(0 0 10px rgba(110, 255, 170, .45)); } 50% { filter: drop-shadow(0 0 22px rgba(110, 255, 170, .8)); } }
+/* (a glow in the box-shadow list, with the button's own two shadows kept in each step. It was an animated drop-shadow filter,
+   which is repainted every frame and crashed the page in the WebKit build the nightly tests use: see tests/unit/cssguards.test.js) */
+@keyframes playBreathe {
+  0%, 100% { box-shadow: 0 9px 0 var(--ink), inset 0 -8px 0 rgba(0, 0, 0, 0.12), 0 0 10px rgba(110, 255, 170, .45); }
+  50% { box-shadow: 0 9px 0 var(--ink), inset 0 -8px 0 rgba(0, 0, 0, 0.12), 0 0 22px rgba(110, 255, 170, .8); }
+}
 @keyframes playRing { 0% { transform: scale(.94); opacity: .7; } 100% { transform: scale(1.22); opacity: 0; } }
 .play-section .btn-play:active { animation: none; transform: scale(.96); }
 
