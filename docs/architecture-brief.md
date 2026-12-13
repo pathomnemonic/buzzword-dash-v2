@@ -457,7 +457,7 @@ Cache name `dx-dash-<BUILD_ID>`; on activate it deletes only caches that start w
 ## 15. Known limits and design decisions that look like bugs
 
 - Scores, streaks and counts are client trusted by design (range-checked on the server only). Competitive fairness is best-effort.
-- Ranked results are reported to the server as only `win`/`loss`/`draw` (`ranked_report`); the server never sees the rules or the score, cross-checks both reports, and settles on one report after 90 seconds if the other never arrives. This is acceptable only while ranked is hidden; revisit before releasing `rankedMatches`.
+- Ranked results are reported to the server as only `win`/`loss`/`draw` (`ranked_report`); the server never sees the rules or the score, so it cannot reject a custom-rule run. Defences: competitive modes ignore personal rules and speed on the client; `ranked_find_match` refuses guests (anonymous sign-ins); `ranked_try_settle` pays nothing from the sixth settled match between one pair of accounts inside 24 hours (win trading); both reports are cross-checked and a lone report settles after 90 seconds. Revisit the lone-report rule before releasing `rankedMatches`.
 - Versus rooms are public-server codes with peer-trusted results (friendly play only). Ranked, cohorts, discovery, the global leaderboard, the study buddy and character voices are built but hidden behind flags.
 - The 20-title-tap coin secret is an intentional easter egg (100,000 coins once per profile, like the Konami code). Do not remove it.
 - Deselecting every subject stores an empty list that the UI reads as "all subjects". Quest ids that no longer match their targets (`q_score1500`, `q_jump5`, `q_blink3`) are kept because saves refer to them.
