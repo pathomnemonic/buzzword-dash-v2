@@ -281,6 +281,7 @@ test('Home has no league / rank line, only the logo and what you can tap', async
 });
 
 test('pinned badges on the profile always show their names', async ({ page }) => {
+  test.slow(); // (it opens the app three times; on a hosted runner each open takes several seconds)
   for (const [w, h] of [[360, 640], [390, 780], [360, 560]]) {
     await open(page, w, h);
     await page.evaluate(() => window.__ui.show('screenProfile'));

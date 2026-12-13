@@ -79,7 +79,9 @@ jobs:
           path: dist
 
       - name: Run E2E tests (${{ matrix.project }} ${{ matrix.shard }}/4)
-        run: npx playwright test --project=${{ matrix.project }} --shard=${{ matrix.shard }}/4
+        # (WebKit runs one worker at a time: with two, its pages crashed ("Target crashed") on the hosted runners and the
+        # shard ran out of time. Chromium and Firefox keep the default of two.)
+        run: npx playwright test --project=${{ matrix.project }} --shard=${{ matrix.shard }}/4 ${{ matrix.project == 'webkit' && '--workers=1' || '' }}
 
       - name: Upload failure screenshots
         if: failure()

@@ -119,6 +119,7 @@ test.describe('Settings and screens', () => {
 test.describe('Without WebGL', () => {
   // ?webgl=off simulates a browser that cannot create a WebGL context.
   test('the notice does not push Filters, PLAY or Speed off the screen', async ({ page }) => {
+    test.slow(); // (it opens the app three times; on a hosted runner each open takes several seconds)
     for (const [w, h] of [[320, 568], [390, 780]]) {
       await page.setViewportSize({ width: w, height: h });
       await openApp(page, '/?webgl=off');
