@@ -175,6 +175,7 @@ export function openPaywall(o) {
               [].forEach.call(list.children, function (x) { x.disabled = false; });
               if (res.ok) { act('purchased', d); setText(status, 'Welcome to Pro! 🎉'); _toast('Welcome to Dx Dash Pro!'); setTimeout(cleanup, 1200); }
               else if (res.cancelled) { act('cancelled', d); setText(status, ''); }
+              else if (res.error === 'pending') { setText(status, 'The store is still processing your purchase. Pro turns on by itself when it finishes; nothing more to do.'); }
               else { act('failed', d); setText(status, 'That did not go through. You have not been charged.'); }
             });
           });

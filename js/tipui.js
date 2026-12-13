@@ -18,7 +18,7 @@ export function openTipJar(toast) {
   var overlay = createElement('div', { className: 'report-overlay', attributes: { id: 'tipJar', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Support the developer' } });
   var box = createElement('div', { className: 'report-box' });
   box.appendChild(createElement('h2', { text: '☕ Support Dx Dash' }));
-  box.appendChild(createElement('p', { text: 'Dx Dash is free and always will be. A tip helps keep it going. It is only a thank-you: it unlocks nothing and gives no coins.' }));
+  box.appendChild(createElement('p', { text: 'Dx Dash is free to play. A tip helps keep it going. It is only a thank-you: it unlocks nothing and gives no coins.' }));
   var list = createElement('div', { className: 'tip-options' });
   list.style.cssText = 'display:grid;gap:8px;margin:10px 0';
   var status = createElement('div', { className: 'setting-sublabel', attributes: { role: 'status' }, text: 'Loading prices…' });
@@ -51,6 +51,7 @@ export function openTipJar(toast) {
             setText(status, 'Thank you! 💜 It means a lot.');
             if (toast) toast('Thank you for the tip!');
           } else if (res.cancelled) setText(status, '');
+          else if (res.error === 'pending') setText(status, 'The store is still processing your tip. If it goes through, thank you!');
           else setText(status, 'That did not go through. You have not been charged.');
         }).catch(function () {
           // A rejected purchase must not leave the buttons dead and the
