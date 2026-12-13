@@ -144,37 +144,25 @@ export function renderPushSettings(content, ctx) {
  */
 export function renderInboxSection(container, ctx) {
   var lb = ctx.getLeaderboard ? ctx.getLeaderboard() : null;
-  var box = createElement('details', { className: 'profile-fold', attributes: { id: 'pushInboxBox' } });
-  var summary = createElement('summary', { className: 'profile-fold-summary' });
-  summary.appendChild(createElement('span', { text: '📥 Inbox' }));
-  var state = createElement('span', { className: 'profile-fold-state', attributes: { id: 'pushInboxState' }, text: '' });
-  summary.appendChild(state);
-  box.appendChild(summary);
-  var body = createElement('div', { className: 'profile-account', attributes: { id: 'pushInbox' } });
-  box.appendChild(body);
-  container.appendChild(box);
-
-  if (!lb || !lb.getUserId || !lb.getUserId()) {
-    state.textContent = 'Sign in to see your notices';
-    return;
-  }
+  // The fold exists only when there is something in it. An always-present "Inbox: nothing yet" row made the Profile screen
+  // taller than a 320x568 phone (the one-page screens must not scroll, tests/e2e/fit.spec.js), for a player who has no
+  // notices or is not signed in. A notice still gets its row, which the player can open.
+  if (!lb || !lb.getUserId || !lb.getUserId()) return;
   var rpc = function (name, args) { return lb._rpc(name, args); };
   fetchInbox(rpc).then(function (res) {
-    if (!res.ok) {
-      state.textContent = 'Could not load';
-      return;
-    }
+    if (!res.ok || res.entries.length === 0) return;
+    if (container.querySelector('#pushInboxBox')) return; // (already shown: a second fill must not stack a second fold)
+    var box = createElement('details', { className: 'profile-fold', attributes: { id: 'pushInboxBox' } });
+    var summary = createElement('summary', { className: 'profile-fold-summary' });
+    summary.appendChild(createElement('span', { text: '📥 Inbox' }));
+    var state = createElement('span', { className: 'profile-fold-state', attributes: { id: 'pushInboxState' }, text: '' });
+    summary.appendChild(state);
+    box.appendChild(summary);
+    var body = createElement('div', { className: 'profile-account', attributes: { id: 'pushInbox' } });
+    box.appendChild(body);
+    container.appendChild(box);
     var unread = res.entries.filter(function (e) { return !e.read_at; }).length;
-    state.textContent = res.entries.length === 0
-      ? 'Nothing yet'
-      : unread > 0 ? unread + ' new' : res.entries.length + ' notices';
-    if (res.entries.length === 0) {
-      body.appendChild(createElement('div', {
-        className: 'setting-sublabel',
-        text: 'Notices land here — a referral reward, word that a challenge finished — whether or not push is on.'
-      }));
-      return;
-    }
+    state.textContent = unread > 0 ? unread + ' new' : res.entries.length + ' notices';
     res.entries.forEach(function (entry) {
       var item = createElement('div', { className: 'setting-row' });
       var textBox = createElement('div');
