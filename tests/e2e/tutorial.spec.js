@@ -22,7 +22,8 @@ async function openFirstRun(page) {
 async function clearObstacle(page, type, key, nextId) {
   await page.waitForFunction((t) => window.__game.obstacleMeshes.some((o) => o.userData.type === t), type, { timeout: 30000 });
   await page.keyboard.press(key);
-  await page.waitForFunction((t) => (t === 'low' ? window.__game.playerY > 0.4 : window.__game.sliding), type, { timeout: 10000, polling: 'raf' });
+  // (expect.poll, not waitForFunction: WebKit evaluates a polling waitForFunction as a string, which the page's CSP refuses)
+  await expect.poll(() => page.evaluate((t) => (t === 'low' ? window.__game.playerY > 0.4 : window.__game.sliding), type), { timeout: 10000, intervals: [30] }).toBe(true);
   await page.evaluate((t) => { const o = window.__game.obstacleMeshes.find((m) => m.userData.type === t); if (o) o.position.z = -1; }, type);
   await step(page, nextId, 60000);
 }

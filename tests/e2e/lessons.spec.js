@@ -64,7 +64,19 @@ test.describe('Red dots and lessons', () => {
       if (!(await page.locator('#tourOverlay').count())) break;
       const next = page.locator('#tourNextBtn');
       if (await next.count()) await next.click();
-      else { const b = await page.locator('.tour-ring').boundingBox(); await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); }
+      else {
+        // A 'pass' step: tap the control inside the ring. Playwright's WebKit build hit-tests the zoomed screen at the
+        // wrong spot (the sticky 3D preview canvas answers for the Trails tab), so find the control by its box instead
+        // of by pointer coordinates.
+        const b = await page.locator('.tour-ring').boundingBox();
+        await page.evaluate(([x, y]) => {
+          const hit = Array.from(document.querySelectorAll('#screenShop button, #screenShop [role="tab"]')).find((e) => {
+            const r = e.getBoundingClientRect();
+            return r.width > 0 && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+          });
+          if (hit) hit.click();
+        }, [b.x + b.width / 2, b.y + b.height / 2]);
+      }
       await page.waitForTimeout(450);
     }
     await expect(page.locator('#tourOverlay')).toHaveCount(0);

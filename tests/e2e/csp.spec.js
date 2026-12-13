@@ -10,7 +10,12 @@ test.use({ bypassCSP: false });
 test('the page has a policy, and the game runs under it without violations', async ({ page }) => {
   const violations = [];
   await page.addInitScript(() => {
-    document.addEventListener('securitypolicyviolation', (e) => { (window.__csp = window.__csp || []).push(e.violatedDirective + ' ' + e.blockedURI); });
+    document.addEventListener('securitypolicyviolation', (e) => {
+      // Playwright now and then runs a snippet of its own in the page (a string eval with no source file, line 3). The
+      // app's own violations always name a file, so only those count.
+      if (e.blockedURI === 'eval' && !e.sourceFile) return;
+      (window.__csp = window.__csp || []).push(e.violatedDirective + ' ' + e.blockedURI + ' ' + e.sourceFile + ':' + e.lineNumber);
+    });
   });
   page.on('console', (m) => { if (/content security policy/i.test(m.text())) violations.push(m.text()); });
   await openApp(page);
