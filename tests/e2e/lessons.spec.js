@@ -142,6 +142,7 @@ test.describe('The account invitation at the end of the how-to-play', () => {
     for (const id of ['left', 'right', 'jump', 'slide', 'answer', 'rush']) { await step(page, id, 60000); await page.locator('#tutSkipStepBtn').click(); }
     await expect(page.locator('#tourOverlay')).toBeVisible({ timeout: 60000 });
     await page.locator('#tourNextBtn').click();                      // Welcome home
+    await page.locator('.tour-ring').waitFor({ state: 'visible' });  // (the ring is drawn a moment after the step opens)
     const box = await page.locator('.tour-ring').boundingBox();      // Coins
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     await page.locator('#tourNextBtn').click();                      // There is more to find

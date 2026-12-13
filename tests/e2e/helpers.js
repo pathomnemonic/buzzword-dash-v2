@@ -11,6 +11,10 @@ export async function openApp(page, path = '/', opts = {}) {
   // (the lessons behind the red dots would cover the screen whenever a test taps a menu for the first time: off unless asked for)
   if (!opts.lessons) await page.addInitScript(() => { try { localStorage.setItem('dx_lessons_off', '1'); } catch (e) { /* ignore */ } });
   await page.goto(path);
+  // The first-run tutorial opens a moment after the page has loaded, later still on a slow hosted runner. Checking for it
+  // straight away found nothing, so the tutorial then appeared over the page and swallowed the test's first click. Wait
+  // until the app has either opened the tutorial or recorded that it was already completed.
+  await page.waitForFunction(() => !!document.querySelector('#tutorialOverlay.active') || !!(window.__storage && window.__storage.get && window.__storage.get('firstRunComplete')), null, { timeout: 8000 }).catch(() => {});
   for (let i = 0; i < 10; i++) {
     if (!(await page.locator('#tutCloseBtn').isVisible().catch(() => false))) break;
     await closeTutorial(page);
