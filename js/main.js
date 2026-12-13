@@ -2197,6 +2197,11 @@ function init() {
       if (rankedOn) {
         mountLeagueCard(document.getElementById('rkCard'));
         document.getElementById('mpRankedBtn').addEventListener('click', function () {
+          // Ranked needs an account (the server refuses a guest too: free anonymous sign-ins could otherwise trade wins)
+          if (leaderboardModule && leaderboardModule.leaderboard.isGuest()) {
+            showMultiplayerMessage('Ranked matches need a free account. Make one under Profile, then come back.', 'var(--accent-gold)');
+            return;
+          }
           loadCards().then(function () {
             startRankedSearch({
               client: module.multiplayer,

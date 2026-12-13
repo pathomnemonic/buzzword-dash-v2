@@ -1338,6 +1338,19 @@ BEGIN
     RETURN false;
   END IF;
 
+  -- Win trading: the same two accounts meeting again and again in a day are not a ladder, they are an arrangement.
+  -- From the sixth settled match between one pair inside 24 hours, nothing moves (the match is still recorded and
+  -- still names its winner). Matchmaking pairs near-strength strangers, so an honest pair rarely reaches five.
+  IF (SELECT count(*) FROM ranked_matches x
+       WHERE x.settled AND x.id <> m.id AND x.created_at > now() - interval '24 hours'
+         AND ((x.host_id = m.host_id AND x.guest_id = m.guest_id) OR (x.host_id = m.guest_id AND x.guest_id = m.host_id))
+         AND (coalesce(x.host_delta, 0) <> 0 OR coalesce(x.guest_delta, 0) <> 0)) >= 5 THEN
+    UPDATE ranked_matches SET settled = true, host_delta = 0, guest_delta = 0,
+      winner_id = CASE WHEN host_out = 'win' THEN m.host_id WHEN guest_out = 'win' THEN m.guest_id ELSE NULL END
+    WHERE id = p_match;
+    RETURN true;
+  END IF;
+
   -- Deltas are priced from the players' trophy counts as they stand now,
   -- not the snapshots taken when the match was made: another match may
   -- have settled in between, and the snapshot would misprice this one.
@@ -1384,6 +1397,12 @@ DECLARE
 BEGIN
   IF me IS NULL THEN RAISE EXCEPTION 'Not signed in'; END IF;
   IF code !~ '^[A-Z0-9]{5}$' THEN RAISE EXCEPTION 'Bad room code'; END IF;
+  -- Ranked needs an account: a guest (an anonymous sign-in, free and unlimited) could otherwise make any number of
+  -- accounts to trade wins with. The claim is set by the API gateway on every request; where it is absent (the plain
+  -- database in tests) nobody counts as a guest.
+  IF coalesce((nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'is_anonymous')::boolean, false) THEN
+    RAISE EXCEPTION 'Ranked matches need an account' USING ERRCODE = '42501';
+  END IF;
   -- One player's searches are serialized (issue 60): two calls from the same player must never both pair.
   PERFORM pg_advisory_xact_lock(hashtext(me::text));
   -- And pairings as a whole are serialized: two players searching in the

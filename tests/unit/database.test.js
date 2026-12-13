@@ -115,6 +115,55 @@ describe('ranked matches', () => {
     expect(await trophies(A)).toBeGreaterThan(aBefore);
   });
 
+  it('refuses a guest (anonymous sign-in) a ranked search', async () => {
+    await db.query("DELETE FROM ranked_queue");
+    await db.exec("SET request.jwt.claims = '{\"is_anonymous\": true}'");
+    let refused = false;
+    try { await as(C, () => db.query("SELECT ranked_find_match('GST01')")); } catch (e) { refused = /need an account/i.test(String(e.message)); }
+    await db.exec("RESET request.jwt.claims");
+    expect(refused).toBe(true);
+    // a real account (claim false, or absent as in the other tests) is not affected
+    await db.exec("SET request.jwt.claims = '{\"is_anonymous\": false}'");
+    const ok = (await call(C, "SELECT ranked_find_match('GST02') AS r")).r;
+    await db.exec("RESET request.jwt.claims");
+    expect(ok.role).toBe('host');
+    await db.query("DELETE FROM ranked_queue");
+  });
+
+  it('stops moving trophies when the same two accounts keep meeting inside a day (win trading)', async () => {
+    await db.query("DELETE FROM ranked_queue");
+    await db.query("DELETE FROM ranked_matches WHERE host_id IN ($1,$2) AND guest_id IN ($1,$2)", [A, B]);
+    const play = async (hostCode, guestCode) => {
+      await call(A, `SELECT ranked_find_match('${hostCode}') AS r`);
+      const m = (await call(B, `SELECT ranked_find_match('${guestCode}') AS r`)).r;
+      await call(A, "SELECT ranked_report($1, 'win') AS r", [m.match_id]);
+      await call(B, "SELECT ranked_report($1, 'loss') AS r", [m.match_id]);
+      return m.match_id;
+    };
+    // five real results move trophies (A keeps winning; B stays at the floor, so A's gains show it)
+    for (let i = 0; i < 5; i++) {
+      const before = await trophies(A);
+      await play('T' + i + 'AAA', 'T' + i + 'BBB');
+      expect(await trophies(A)).toBeGreaterThan(before);
+    }
+    // the sixth between the same pair inside 24 hours pays nothing, but is still recorded
+    const before = await trophies(A);
+    const sixth = await play('T9AAA', 'T9BBB');
+    expect(await trophies(A)).toBe(before);
+    const row = (await db.query('SELECT settled, host_delta, guest_delta, winner_id FROM ranked_matches WHERE id = $1', [sixth])).rows[0];
+    expect(row.settled).toBe(true);
+    expect(Number(row.host_delta)).toBe(0);
+    expect(Number(row.guest_delta)).toBe(0);
+    expect(row.winner_id).toBe(A);
+    // a different pairing is unaffected
+    await db.query("DELETE FROM ranked_queue");
+    await call(A, "SELECT ranked_find_match('U1AAA') AS r");
+    const other = (await call(C, "SELECT ranked_find_match('U1CCC') AS r")).r;
+    await call(A, "SELECT ranked_report($1, 'win') AS r", [other.match_id]);
+    await call(C, "SELECT ranked_report($1, 'loss') AS r", [other.match_id]);
+    expect(await trophies(A)).toBeGreaterThan(before);
+  });
+
   it('keeps strangers out of each other\'s matches and players away from the tables', async () => {
     await call(A, "SELECT ranked_find_match('GGGG8') AS r");
     const m = (await call(B, "SELECT ranked_find_match('HHHH9') AS r")).r;

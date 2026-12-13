@@ -108,3 +108,23 @@ describe('slower-than-1x runs', () => {
     expect(isRankedRun({ custom: false })).toBe(true);
   });
 });
+
+describe('a ranked or head to head match is always played on the standard rules', () => {
+  const everything = { disabledPowerups: ['shield'], hazardsOff: true, monsterOff: true, relaxedPace: true, speedRamp: { on: false, every: 1, step: 5 } };
+
+  it('ignores every personal rule in the competitive modes', () => {
+    ['versus', 'mp_highscore', 'mp_suddendeath', 'mp_race', 'daily', 'challenge', 'tournament'].forEach((mode) => {
+      const rules = getRunRules(mode, everything);
+      expect(rules.custom, mode).toBe(false);
+      expect(rules.disabledPowerups, mode).toEqual([]);
+      expect(rules.hazardsOff || rules.monsterOff || rules.relaxed, mode).toBe(false);
+      expect(rules.speedRamp.on, mode).toBe(true);
+    });
+  });
+
+  it('starts a multiplayer run at the standard speed whatever the speed setting says (main.js launchRun)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const main = readFileSync('js/main.js', 'utf8');
+    expect(main).toMatch(/userSpeed: isMultiplayerMode\(mode\) \? 1 : \(storage\.get\('userSpeed'\) \|\| 1\)/);
+  });
+});
