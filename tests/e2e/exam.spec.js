@@ -8,7 +8,6 @@ test('an untimed 10-question exam can be taken, finished and reviewed', async ({
   test.setTimeout(120000);
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  page.on('dialog', (d) => d.accept().catch(() => {}));
   await openApp(page, '/?debug=1');
   await page.waitForFunction(() => window.__ui);
   await page.evaluate(() => window.__ui.show('screenExam'));
@@ -25,7 +24,8 @@ test('an untimed 10-question exam can be taken, finished and reviewed', async ({
     if (i === 3) await page.getByRole('button', { name: /Flag/ }).click();
     await page.getByRole('button', { name: i === 9 ? /Finish/ : /Next/ }).click();
   }
-  // "Finish" asks when something is unanswered; everything was answered, so the report shows
+  // "Finish" always asks "Submit your exam?" (an in-app dialog, not a browser one): confirm it
+  await page.locator('.tut-buttons .btn-primary').click();
   await expect(page.locator('#examContent').getByText(/readiness|Accuracy|correct/i).first()).toBeVisible({ timeout: 15000 });
   await expect(page.locator('#examContent')).toContainText(/\d+\s*\/\s*10|\d+%/);
   const study = page.getByRole('button', { name: /Study missed/ });
