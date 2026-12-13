@@ -22,6 +22,16 @@ describe('registerServiceWorker', () => {
     expect(container.register).toHaveBeenCalledWith('sw.js');
   });
 
+  it('does not report a first visit whose page gets a controller (clients.claim) before the installed event arrives', async () => {
+    const w = fakeWorker();
+    const container = { controller: null, register: vi.fn().mockResolvedValue(fakeReg({ installing: w })) };
+    const onUpdate = vi.fn();
+    await registerServiceWorker(container, onUpdate);
+    container.controller = {}; // the new worker claimed this page first (seen in Firefox)
+    w.finish('installed');
+    expect(onUpdate).not.toHaveBeenCalled();
+  });
+
   it('reports a new worker that installs while an old one controls the page', async () => {
     const w = fakeWorker();
     const reg = fakeReg();
