@@ -11,18 +11,26 @@ workflows:
     environment:
       node: 22
       xcode: latest
+      # The variable group in Codemagic (Teams > Variables) that holds VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.
+      # A group does nothing until a workflow imports it here; without it the build ships with the placeholder backend URL.
+      groups:
+        - roundsy_build
       ios_signing:
         distribution_type: app_store
         bundle_identifier: com.pathomnemonic.dxdash
       vars:
         VITE_BASE_PATH: /
-        # Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY as secure variables in Codemagic (same values as on GitHub)
+        # VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY come from the roundsy_build group above (same values as on GitHub)
         # Add VITE_SUPPORT_EMAIL (where feedback emails go if the in-app form cannot reach the server)
         # Optional: VITE_AUTH_PROVIDERS (default google,apple,azure), VITE_IAP_VERIFY=1 once the iap-verify function is live (docs/PRO.md)
         # Add VITE_APPSTORE_ID (the numeric id from App Store Connect, once the app exists) so "Rate" can open the App Store page
     scripts:
       - name: Build the web game
         script: |
+          # Fail the build, not the app: never ship an iOS build without its backend settings (names only, never the values)
+          for v in VITE_SUPABASE_URL VITE_SUPABASE_ANON_KEY; do
+            if [ -z "$(printenv $v)" ]; then echo "$v is not set: is the roundsy_build group imported and does it hold $v?"; exit 1; fi
+          done
           npm ci
           npx vite build
       - name: Create the iOS project

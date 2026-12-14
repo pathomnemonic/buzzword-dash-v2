@@ -22,4 +22,12 @@ describe('the browser test builds expose the debug hooks, and shipped builds nev
     const codemagic = readFileSync('codemagic.yaml', 'utf8');
     expect(codemagic).not.toMatch(/VITE_FEATURE_(DEBUG|CAPTURE)\s*:\s*'?1/);
   });
+
+  it('the iOS build imports the variable group that holds the Supabase settings, and refuses to build without them', () => {
+    const codemagic = readFileSync('codemagic.yaml', 'utf8');
+    expect(codemagic).toMatch(/groups:\s*\n\s*-\s*roundsy_build/);
+    expect(codemagic).toContain('VITE_SUPABASE_URL VITE_SUPABASE_ANON_KEY');
+    // names only: no values in the repo
+    expect(codemagic).not.toMatch(/VITE_SUPABASE_(URL|ANON_KEY)\s*:/);
+  });
 });
