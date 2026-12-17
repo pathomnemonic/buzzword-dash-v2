@@ -14,11 +14,13 @@
 
 import { sanitizeExperiments } from './analytics/experiments.js';
 import { sanitizeProConfig, defaultProConfig } from './proconfig.js';
+import { sanitizeRankedConfig, defaultRankedConfig } from './rankedconfig.js';
 
 export var KILLABLE = ['hazards', 'monster', 'powerups', 'mapChanges', 'rush', 'onlineFeatures'];
 var CACHE_KEY = 'dx_remote_config';
 var _killed = [];
 var _pro = defaultProConfig();
+var _ranked = defaultRankedConfig();
 var _analytics = { enabled: true, sample: 1, killed: [], rates: { obstacle_outcome: 0.2 }, flushMs: 15000, experiments: {} };
 
 /**
@@ -48,13 +50,21 @@ export function sanitizeAnalyticsConfig(raw) {
 export function analyticsConfig() { return _analytics; }
 /** The Dx Dash Pro switches (Pro ships ON unless the file turns it off; see proconfig.js). */
 export function proConfig() { return _pro; }
+/** The ranked mode switches (ranked ships OFF unless the file turns it on; see rankedconfig.js). */
+export function rankedConfig() { return _ranked; }
 export function setProConfigForTest(raw) { _pro = sanitizeProConfig(raw); }
 export function setAnalyticsConfigForTest(raw) { _analytics = sanitizeAnalyticsConfig(raw); }
+export function setRankedConfigForTest(raw) { _ranked = sanitizeRankedConfig(raw); }
 
 /** Only known names survive; anything else in the file is ignored. */
 export function sanitizeConfig(raw) {
   var list = raw && typeof raw === 'object' && Array.isArray(raw.killed) ? raw.killed : [];
-  return { killed: KILLABLE.filter(function (n) { return list.indexOf(n) >= 0; }), analytics: sanitizeAnalyticsConfig(raw && raw.analytics), pro: sanitizeProConfig(raw && raw.pro) };
+  return {
+    killed: KILLABLE.filter(function (n) { return list.indexOf(n) >= 0; }),
+    analytics: sanitizeAnalyticsConfig(raw && raw.analytics),
+    pro: sanitizeProConfig(raw && raw.pro),
+    ranked: sanitizeRankedConfig(raw && raw.ranked)
+  };
 }
 
 export function isKilled(name) { return _killed.indexOf(name) >= 0; }
@@ -76,7 +86,7 @@ export function applyKillSwitch(rules, allPowerups) {
 }
 
 function readCache(store) {
-  try { return sanitizeConfig(JSON.parse(store.getItem(CACHE_KEY))); } catch (e) { return { killed: [], analytics: sanitizeAnalyticsConfig(null), pro: defaultProConfig() }; }
+  try { return sanitizeConfig(JSON.parse(store.getItem(CACHE_KEY))); } catch (e) { return { killed: [], analytics: sanitizeAnalyticsConfig(null), pro: defaultProConfig(), ranked: defaultRankedConfig() }; }
 }
 
 /**
@@ -92,6 +102,7 @@ export function loadRemoteConfig(deps) {
   _killed = cached.killed;
   _analytics = cached.analytics;
   _pro = cached.pro;
+  _ranked = cached.ranked;
   if (!fetchFn) return Promise.resolve(_killed);
   var env = (typeof import.meta !== 'undefined' && import.meta.env) || {};
   var url = deps.url || env.VITE_REMOTE_CONFIG_URL || 'remote-config.json';
@@ -105,6 +116,7 @@ export function loadRemoteConfig(deps) {
       _killed = cfg.killed;
       _analytics = cfg.analytics;
       _pro = cfg.pro;
+      _ranked = cfg.ranked;
       try { store.setItem(CACHE_KEY, JSON.stringify(cfg)); } catch (e) { /* storage full: this session still has it */ }
     }
     return _killed;

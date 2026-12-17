@@ -8,6 +8,8 @@ import { track } from './analytics/index.js';
 import { ranked, getCachedTrophies } from './ranked.js';
 import { audio } from './audio.js';
 import { getLeague, tierName, tierStep, tierProgress, describeLeagueRules } from './leagues.js';
+import { leaderboard } from './leaderboard.js';
+import { storage } from './storage.js';
 
 var SEARCH_TIMEOUT_MS = 60000;
 var CONNECT_TIMEOUT_MS = 30000;
@@ -16,6 +18,8 @@ var MATCH_SECONDS = 90;
 
 var _match = null;      // { matchId, own, opp, role } while a ranked match is on
 var _search = null;     // { timers... } while looking for an opponent
+
+var SEEN_KEY = 'dxdash_ranked_seen';
 
 export function isRankedActive() {
   return !!_match;
@@ -48,6 +52,31 @@ export function refreshHomeBadge(btn) {
   }
   draw(getCachedTrophies());
   ranked.myStats().then(function (s) { if (s.ok) draw(s.trophies); });
+}
+
+// ---------- onboarding tooltip ----------
+
+/** Show a brief explanation the first time a player opens Ranked. Dismissed by tapping or by playing. */
+function showOnboardingTooltip(container) {
+  try { if (localStorage.getItem(SEEN_KEY)) return; } catch (e) { return; }
+  var tip = el('div', 'rk-onboarding');
+  tip.style.cssText = 'padding:12px 14px;margin:0 0 10px;background:rgba(255,210,74,0.12);border:1px solid var(--accent-gold,#ffd24a);border-radius:10px;text-align:center';
+  var text = el('p', null, 'Ranked matches pair you with a random opponent near your trophy level. Win to earn trophies and climb the leagues. Matches last 90 seconds.');
+  text.style.cssText = 'font-size:13px;margin:0 0 6px;line-height:1.4;color:var(--text-primary,#fff)';
+  tip.appendChild(text);
+  var dismiss = el('button', 'btn btn-outline btn-sm', 'Got it');
+  dismiss.type = 'button';
+  dismiss.addEventListener('click', function () {
+    tip.remove();
+    try { localStorage.setItem(SEEN_KEY, '1'); } catch (e) { /* storage full */ }
+  });
+  tip.appendChild(dismiss);
+  container.appendChild(tip);
+  // Also mark as seen when the player starts a match (the flag is set once below in mountRankedScreen)
+}
+
+function markOnboardingSeen() {
+  try { localStorage.setItem(SEEN_KEY, '1'); } catch (e) { /* storage full */ }
 }
 
 // ---------- the league header ----------
@@ -111,6 +140,130 @@ export function mountTopPlayers(box) {
   });
 }
 
+// ---------- weekly trophy board ----------
+
+/** The current ISO week key (same format as the score board's season). */
+function currentWeekKey() {
+  var d = new Date();
+  var day = d.getDay() || 7;
+  d.setDate(d.getDate() + 4 - day);
+  var yearStart = new Date(d.getFullYear(), 0, 1);
+  var weekNo = Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
+  return d.getFullYear() + '-W' + (weekNo < 10 ? '0' : '') + weekNo;
+}
+
+/** Mount the weekly trophy board from ranked_weekly_top. */
+export function mountWeeklyTrophyBoard(box) {
+  box.textContent = 'Loading…';
+  var client = leaderboard.getClient();
+  if (!client) { box.textContent = 'Not connected.'; return; }
+  var week = currentWeekKey();
+  client.rpc('ranked_weekly_top', { p_week: week, p_limit: 30 }).then(function (res) {
+    box.textContent = '';
+    if (res.error) { box.textContent = 'Could not load the weekly board.'; return; }
+    var rows = res.data || [];
+    if (!rows.length) { box.textContent = 'No ranked matches settled this week yet.'; return; }
+    rows.forEach(function (p, i) {
+      var row = el('div', 'rk-row');
+      var medal = i < 3 ? ['🥇', '🥈', '🥉'][i] : '#' + (i + 1);
+      row.appendChild(el('span', 'rk-pos', medal));
+      row.appendChild(el('span', 'rk-name', getLeague(p.trophies).icon + ' ' + p.player_name));
+      var delta = p.net_trophies || 0;
+      row.appendChild(el('span', 'rk-score', (delta >= 0 ? '+' : '') + delta + ' 🏆'));
+      box.appendChild(row);
+    });
+  }).catch(function () { box.textContent = 'Could not load the weekly board.'; });
+}
+
+// ---------- score boards (from the existing leaderboard views) ----------
+
+function mountScoreBoard(box, period) {
+  box.textContent = 'Loading…';
+  leaderboard.getTopScores({ mode: 'mp_highscore', period: period, limit: 30 }).then(function (scores) {
+    box.textContent = '';
+    if (!scores.length) { box.textContent = period === 'week' ? 'No scores this week yet.' : 'No scores yet.'; return; }
+    scores.forEach(function (s, i) {
+      var row = el('div', 'rk-row');
+      var medal = i < 3 ? ['🥇', '🥈', '🥉'][i] : '#' + (i + 1);
+      row.appendChild(el('span', 'rk-pos', medal));
+      row.appendChild(el('span', 'rk-name', s.player_name));
+      row.appendChild(el('span', 'rk-score', Number(s.score).toLocaleString()));
+      if (s.best_streak) {
+        var streak = el('span', 'rk-streak', '🔥 ' + s.best_streak);
+        streak.style.cssText = 'font-size:11px;color:var(--text-muted)';
+        row.appendChild(streak);
+      }
+      box.appendChild(row);
+    });
+  });
+}
+
+// ---------- the full ranked screen ----------
+
+/**
+ * Mount the ranked screen: onboarding, league card, Find Match, boards.
+ * @param {HTMLElement} container
+ */
+export function mountRankedScreen(container) {
+  container.textContent = '';
+  track('ranked_event', { action: 'screen_opened' });
+
+  // Onboarding tooltip (shown once)
+  showOnboardingTooltip(container);
+
+  // League card
+  var card = el('div', 'rk-card');
+  container.appendChild(card);
+  mountLeagueCard(card);
+
+  // Find Ranked Match button (placeholder: wired by main.js)
+  var findBtn = el('button', 'btn btn-primary btn-block', '⚔️ Find Ranked Match');
+  findBtn.type = 'button';
+  findBtn.id = 'rankedScreenFindBtn';
+  findBtn.style.cssText = 'margin:10px 0';
+  container.appendChild(findBtn);
+
+  // Board tabs
+  var boardTabs = el('div', 'rk-board-tabs');
+  boardTabs.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;margin:12px 0 6px';
+  var boards = [
+    { key: 'trophies_all', label: '🏆 Trophies (all time)' },
+    { key: 'trophies_week', label: '🏆 Trophies (this week)' },
+    { key: 'scores_week', label: '📊 Versus scores (this week)' },
+    { key: 'scores_all', label: '📊 Versus scores (all time)' }
+  ];
+  var boardBox = el('div', 'rk-board-box');
+  var currentBoard = 'trophies_all';
+
+  function selectBoard(key) {
+    currentBoard = key;
+    boardBox.textContent = '';
+    [].forEach.call(boardTabs.children, function (b) {
+      b.classList.toggle('btn-primary', b.getAttribute('data-board') === key);
+      b.classList.toggle('btn-outline', b.getAttribute('data-board') !== key);
+      b.setAttribute('aria-selected', b.getAttribute('data-board') === key ? 'true' : 'false');
+    });
+    if (key === 'trophies_all') mountTopPlayers(boardBox);
+    else if (key === 'trophies_week') mountWeeklyTrophyBoard(boardBox);
+    else if (key === 'scores_week') mountScoreBoard(boardBox, 'week');
+    else if (key === 'scores_all') mountScoreBoard(boardBox, 'all');
+  }
+
+  boards.forEach(function (b) {
+    var btn = el('button', 'btn btn-sm ' + (b.key === currentBoard ? 'btn-primary' : 'btn-outline'), b.label);
+    btn.type = 'button';
+    btn.setAttribute('data-board', b.key);
+    btn.setAttribute('role', 'tab');
+    btn.setAttribute('aria-selected', b.key === currentBoard ? 'true' : 'false');
+    btn.addEventListener('click', function () { selectBoard(b.key); });
+    boardTabs.appendChild(btn);
+  });
+
+  container.appendChild(boardTabs);
+  container.appendChild(boardBox);
+  selectBoard(currentBoard);
+}
+
 // ---------- finding a match ----------
 
 function stopSearch() {
@@ -132,6 +285,9 @@ export function startRankedSearch(deps, content) {
   _match = null;
   _search = { cancelled: false, poll: null, timeout: null, connectTimeout: null, started: false };
   var search = _search;
+
+  // Mark onboarding as seen when the player starts searching
+  markOnboardingSeen();
 
   // Once an opponent is found, the search timeout no longer applies (it
   // stands down as soon as _match is set), and nothing else used to watch

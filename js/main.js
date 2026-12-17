@@ -84,7 +84,8 @@ import { track as trackEvent, shareLink } from './analytics/index.js';
 
 // A build with no backend (VITE_NO_BACKEND=1) has no Versus, Friends or leaderboards: CSS hides their buttons.
 if (!FEATURES.backend) document.documentElement.classList.add('no-backend');
-import { isRankedActive, isSearching, startRankedSearch, cancelRanked, finishRankedMatch, mountLeagueCard, mountTopPlayers, refreshHomeBadge } from './rankedui.js';
+import { isRankedActive, isSearching, startRankedSearch, cancelRanked, finishRankedMatch, mountLeagueCard, mountTopPlayers, refreshHomeBadge, mountRankedScreen } from './rankedui.js';
+import { rankedLive } from './rankedgate.js';
 
 // ===== Lazy-loaded module references =====
 var ankiImportModule = null;
@@ -1610,7 +1611,7 @@ function init() {
   var nativeRestore = (storage.recoverable ? Promise.resolve() : readNativeBackup().then(function (text) { if (text) storage.adoptBackup(text); })).catch(function () { /* the question is just not asked */ });
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') flushNativeBackup(); });
   // Switches for mechanics that turn out broken in the field (see remoteconfig.js); the saved copy applies at once
-  loadRemoteConfig().then(function () { trackEvent('remote_config', { killed: [], experiments: 0, ok: true }); document.dispatchEvent(new CustomEvent('dx:pro-changed')); }).catch(function () { trackEvent('remote_config', { ok: false }); /* the saved copy stays */ });
+  loadRemoteConfig().then(function () { trackEvent('remote_config', { killed: [], experiments: 0, ok: true }); document.dispatchEvent(new CustomEvent('dx:pro-changed')); document.dispatchEvent(new CustomEvent('dx:ranked-config-changed')); }).catch(function () { trackEvent('remote_config', { ok: false }); /* the saved copy stays */ });
   // Badges added or fixed in an update are awarded to anyone who already qualifies, shown a little after launch
   setTimeout(function () {
     try {
@@ -2092,6 +2093,52 @@ function init() {
     }
   }
 
+  // Ranked nav button: shown only when the ranked gate is on
+  var rankedNavBtn = document.getElementById('rankedNavBtn');
+  function updateRankedNav() {
+    if (rankedNavBtn) rankedNavBtn.hidden = !rankedLive();
+  }
+  updateRankedNav();
+  document.addEventListener('dx:ranked-config-changed', updateRankedNav);
+  document.addEventListener('dx:pro-changed', updateRankedNav);
+
+  // Ranked screen: mount when the nav button is tapped
+  if (rankedNavBtn) {
+    rankedNavBtn.addEventListener('click', function () {
+      ui.show('screenRanked');
+      var rankedContent = document.getElementById('rankedContent');
+      if (rankedContent) {
+        mountRankedScreen(rankedContent);
+        // Wire the Find Ranked Match button on the ranked screen
+        var findBtn = document.getElementById('rankedScreenFindBtn');
+        if (findBtn) {
+          findBtn.addEventListener('click', function () {
+            if (leaderboardModule && leaderboardModule.leaderboard.isGuest()) {
+              ui._showToast('Ranked matches need a free account. Make one under Profile, then come back.');
+              return;
+            }
+            loadCards().then(function () {
+              import('./multiplayer.js').then(function (module) {
+                module.multiplayer.init().then(function () {
+                  startRankedSearch({
+                    client: module.multiplayer,
+                    configure: configureMultiplayer,
+                    cardPoolHash: function () { return module.hashCardPool(seededPool()); },
+                    startMatch: scheduleVersusStart,
+                    onBack: function (message) {
+                      rankedNavBtn.click();
+                      if (message) ui._showToast(message);
+                    }
+                  }, rankedContent);
+                });
+              });
+            });
+          });
+        }
+      }
+    });
+  }
+
   // The league chip on Home opens the multiplayer panel; it also celebrates ranked wins and promotions
   var homeLeague = document.getElementById('homeLeague');
   if (homeLeague) {
@@ -2148,7 +2195,7 @@ function init() {
       var content = document.getElementById('mpContent');
       if (!overlay || !content) return;
       overlay.classList.add('active');
-      var rankedOn = FEATURES.rankedMatches && ranked.isAvailable(); // (hidden for now: Versus is by room code only, see features.js)
+      var rankedOn = rankedLive(); // remote config + build flag + backend availability (see rankedgate.js)
       content.innerHTML =
         (rankedOn ? '<div class="rk-card" id="rkCard"></div>' +
           '<button class="btn btn-primary btn-block" id="mpRankedBtn" type="button">⚔️ Find Ranked Match</button>' +

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { sanitizeConfig, loadRemoteConfig, applyKillSwitch, isKilled, setKilledForTest, KILLABLE } from '../../js/remoteconfig.js';
+import { sanitizeConfig, loadRemoteConfig, applyKillSwitch, isKilled, setKilledForTest, KILLABLE, rankedConfig, setRankedConfigForTest } from '../../js/remoteconfig.js';
 
 const store = () => { const m = {}; return { getItem: (k) => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = v; } }; };
 beforeEach(() => setKilledForTest([]));
@@ -50,5 +50,41 @@ describe('remote kill switch', () => {
     expect(await p).toEqual([]);
     vi.useRealTimers();
     expect(KILLABLE).toContain('rush');
+  });
+});
+
+describe('ranked remote config section', function () {
+  it('sanitizeConfig reads the ranked section', function () {
+    var cfg = sanitizeConfig({ ranked: { enabled: true } });
+    expect(cfg.ranked).toEqual({ enabled: true });
+  });
+
+  it('sanitizeConfig defaults ranked to disabled', function () {
+    var cfg = sanitizeConfig({});
+    expect(cfg.ranked).toEqual({ enabled: false });
+  });
+
+  it('loadRemoteConfig applies and caches the ranked section', async function () {
+    var s = store();
+    await loadRemoteConfig({
+      fetchFn: function () { return Promise.resolve({ ok: true, json: function () { return Promise.resolve({ killed: [], ranked: { enabled: true } }); } }); },
+      store: s
+    });
+    var { rankedConfig } = await import('../../js/remoteconfig.js');
+    expect(rankedConfig()).toEqual({ enabled: true });
+    // Offline: the cached copy is used
+    await loadRemoteConfig({
+      fetchFn: function () { return Promise.reject(new Error('offline')); },
+      store: s
+    });
+    expect(rankedConfig()).toEqual({ enabled: true });
+  });
+
+  it('setRankedConfigForTest overrides the ranked config', async function () {
+    var { setRankedConfigForTest, rankedConfig } = await import('../../js/remoteconfig.js');
+    setRankedConfigForTest({ enabled: true });
+    expect(rankedConfig()).toEqual({ enabled: true });
+    setRankedConfigForTest({});
+    expect(rankedConfig()).toEqual({ enabled: false });
   });
 });

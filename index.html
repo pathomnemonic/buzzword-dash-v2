@@ -562,11 +562,17 @@
     </div>
   </div>
 
+  <!-- ==================== RANKED SCREEN ==================== -->
+  <div class="screen" id="screenRanked" hidden>
+    <h2 class="screen-title">⚔️ Ranked</h2>
+    <div id="rankedContent"></div>
+  </div>
+
   <!-- ====================================================================
        PERSISTENT BOTTOM NAV
   ==================================================================== -->
   <nav class="bottom-nav" id="bottomNav" aria-label="Main navigation">
-    <div class="tab-indicator" id="tabIndicator" aria-hidden="true"><span></span><span></span><span class="on"></span><span></span><span></span></div>
+    <div class="tab-indicator" id="tabIndicator" aria-hidden="true"><span></span><span></span><span class="on"></span><span></span><span></span><span></span></div>
     <button class="nav-item" data-screen="screenStats" type="button">
       <span class="nav-icon" aria-hidden="true">📊</span>Stats
     </button>
@@ -578,6 +584,9 @@
     </button>
     <button class="nav-item" data-screen="screenQuests" type="button">
       <span class="nav-icon" aria-hidden="true">📋</span>Quests
+    </button>
+    <button class="nav-item" data-screen="screenRanked" type="button" id="rankedNavBtn" hidden>
+      <span class="nav-icon" aria-hidden="true">⚔️</span>Ranked
     </button>
     <button class="nav-item" data-screen="screenProfile" type="button">
       <span class="nav-icon" aria-hidden="true">👤</span>Profile

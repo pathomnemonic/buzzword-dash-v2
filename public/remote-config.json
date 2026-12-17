@@ -1,1 +1,1 @@
-{ "killed": [], "analytics": { "enabled": true, "sample": 1, "killed": [], "rates": { "obstacle_outcome": 0.2 }, "experiments": {} }, "pro": { "enabled": true } }
+{ "killed": [], "analytics": { "enabled": true, "sample": 1, "killed": [], "rates": { "obstacle_outcome": 0.2 }, "experiments": {} }, "pro": { "enabled": true }, "ranked": { "enabled": false } }
