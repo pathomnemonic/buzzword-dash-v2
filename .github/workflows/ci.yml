@@ -136,6 +136,9 @@ jobs:
           # (the browser tests drive the game through the ?debug=1 hooks in main.js and pro.js; shipped builds leave them out)
           VITE_FEATURE_DEBUG: '1'
 
+      - name: Store gate
+        run: npm run store-gate
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:

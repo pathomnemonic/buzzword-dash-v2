@@ -26,6 +26,7 @@
     "app:build": "node tools/build-app.mjs",
     "app:android": "node tools/build-app.mjs android",
     "preflight": "node tools/preflight.mjs",
+    "store-gate": "node tools/store-gate.mjs",
     "analytics:docs": "node tools/analytics-docs.mjs",
     "analytics:report": "node tools/analytics-report.mjs"
   },
