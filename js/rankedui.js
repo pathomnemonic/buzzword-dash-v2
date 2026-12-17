@@ -10,6 +10,7 @@ import { audio } from './audio.js';
 import { getLeague, tierName, tierStep, tierProgress, describeLeagueRules } from './leagues.js';
 import { leaderboard } from './leaderboard.js';
 import { storage } from './storage.js';
+import { sessionRetention } from './studystats.js';
 
 var SEARCH_TIMEOUT_MS = 60000;
 var CONNECT_TIMEOUT_MS = 30000;
@@ -438,7 +439,12 @@ export function finishRankedMatch(outcome) {
       if (tierStep(r.trophies) > tierStep(beforeT)) track('ranked_event', { action: 'promoted', trophies: r.trophies });
       else if (tierStep(r.trophies) < tierStep(beforeT)) track('ranked_event', { action: 'demoted', trophies: r.trophies });
     }
-    showResultCard(outcome, match, r);
+    var _gs = null;
+    try {
+      var _streak = storage.getStreakStatus();
+      _gs = { streak: _streak.streak };
+    } catch (e) { /* storage not available */ }
+    showResultCard(outcome, match, r, _gs);
     if (r.ok && !r.settled) waitForSettlement(outcome, match);
     return r;
   });
@@ -459,12 +465,14 @@ function waitForSettlement(outcome, match) {
     ranked.report(match.matchId, outcome).then(function (r) {
       if (!r || !r.ok || !r.settled) return;
       clearInterval(timer);
-      showResultCard(outcome, match, { ok: true, settled: true, delta: r.delta, trophies: r.trophies });
+      var _gs2 = null;
+      try { var _st2 = storage.getStreakStatus(); _gs2 = { streak: _st2.streak }; } catch (e) { /* ignore */ }
+      showResultCard(outcome, match, { ok: true, settled: true, delta: r.delta, trophies: r.trophies }, _gs2);
     });
   }, 3000);
 }
 
-function showResultCard(outcome, match, result) {
+function showResultCard(outcome, match, result, gameStats) {
   var old = document.getElementById('rankedResult');
   if (old) old.remove();
   var overlay = el('div', 'rk-result');
@@ -494,6 +502,25 @@ function showResultCard(outcome, match, result) {
       card.appendChild(el('div', 'rk-result-sub', 'New rules: ' + describeLeagueRules(result.trophies)));
     } else {
       card.appendChild(el('div', 'rk-result-sub', league.icon + ' ' + tierName(result.trophies)));
+    }
+  }
+
+  // Compact session summary line
+  if (gameStats) {
+    var sumLine = el('div', 'rk-result-summary');
+    sumLine.style.cssText = 'font-size:11px;color:var(--text-muted);margin:6px 0;text-align:center';
+    var parts = [];
+    if (typeof gameStats.total === 'number') parts.push(gameStats.total + ' questions');
+    if (typeof gameStats.accuracy === 'number') parts.push(gameStats.accuracy + '% correct');
+    if (typeof gameStats.streak === 'number') parts.push('🔥 ' + gameStats.streak + 'd streak');
+    if (gameStats.retention && gameStats.retention.length) {
+      gameStats.retention.forEach(function (sr) {
+        parts.push(sr.subject + ' ' + Math.round(sr.retention * 100) + '% remembered');
+      });
+    }
+    if (parts.length) {
+      sumLine.textContent = parts.join('  ·  ');
+      card.appendChild(sumLine);
     }
   }
 

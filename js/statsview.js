@@ -7,7 +7,7 @@
  *
  *   Today card      goal progress, streak, and the next study step (more steps fold under "More ways")
  *   Three tiles     due now, accuracy, days to the exam (each opens its section)
- *   Sections        Reviews coming up, Subjects (level and accuracy), Weakest concepts, Lifetime, Plan settings
+ *   Sections        Reviews coming up, Accuracy trend, Topic health, Subjects, Weakest concepts, Lifetime, Plan settings
  */
 
 import { checkGate, requireGate } from './pro.js';
@@ -18,6 +18,7 @@ import { CARDS, SUBJECTS } from './cardhub.js';
 import { customCards } from './customcards.js';
 import { buildStudyPlan, MIN_ANSWERS_FOR_STATS } from './studyplan.js';
 import { masteryLevel, examPace } from './readiness.js';
+import { dailyAccuracyTrend, trendDayLabel, subjectHealth, cardTotals } from './studystats.js';
 
 var _open = {};            // which sections are open (kept while the app is running)
 var _scrollTo = null;
@@ -27,6 +28,13 @@ var LEVEL_STYLE = {
   Learning: { icon: '📖', color: 'var(--accent-orange)' },
   Solid: { icon: '💪', color: 'var(--accent-blue)' },
   Mastered: { icon: '⭐', color: 'var(--accent-gold)' }
+};
+
+var HEALTH_STYLE = {
+  strong: { icon: '🟢', color: 'var(--accent-green)', label: 'Strong' },
+  due: { icon: '🟡', color: 'var(--accent-gold)', label: 'Due for review' },
+  overdue: { icon: '🔴', color: 'var(--accent-red)', label: 'Overdue' },
+  nodata: { icon: '⚪', color: 'var(--text-muted)', label: 'Not enough data' }
 };
 
 var DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -182,6 +190,99 @@ function openSection(id) {
   }
 }
 
+// ---------- Accuracy trend chart (plain DOM line chart) ----------
+
+/**
+ * Build a simple line chart from daily accuracy data using an inline SVG.
+ * Days with no data are gaps. Thin-data days use smaller, faded dots.
+ * @param {Array<{pct: number, count: number, thin: boolean, key: string}|null>} data
+ * @param {number} width
+ * @param {number} height
+ * @returns {HTMLElement}
+ */
+function buildTrendChart(data, width, height) {
+  var wrap = el('div', 'perf-trend-chart');
+  wrap.setAttribute('role', 'img');
+  wrap.setAttribute('aria-label', 'Accuracy trend');
+  var padL = 30;
+  var padR = 10;
+  var padT = 10;
+  var padB = 24;
+  var cw = width - padL - padR;
+  var ch = height - padT - padB;
+  var ns = 'http://www.w3.org/2000/svg';
+  var svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
+  svg.setAttribute('width', '100%');
+  svg.setAttribute('height', String(height));
+  svg.style.cssText = 'display:block;max-width:100%';
+
+  // Grid lines at 0%, 50%, 100%
+  [0, 50, 100].forEach(function (pct) {
+    var y = padT + ch - (pct / 100 * ch);
+    var line = document.createElementNS(ns, 'line');
+    line.setAttribute('x1', String(padL)); line.setAttribute('x2', String(width - padR));
+    line.setAttribute('y1', String(y)); line.setAttribute('y2', String(y));
+    line.setAttribute('stroke', 'rgba(255,255,255,0.1)'); line.setAttribute('stroke-width', '1');
+    svg.appendChild(line);
+    var label = document.createElementNS(ns, 'text');
+    label.setAttribute('x', String(padL - 4)); label.setAttribute('y', String(y + 3));
+    label.setAttribute('text-anchor', 'end'); label.setAttribute('fill', 'rgba(255,255,255,0.4)');
+    label.setAttribute('font-size', '9');
+    label.textContent = pct + '%';
+    svg.appendChild(label);
+  });
+
+  // Data points and connecting lines
+  var points = [];
+  var step = data.length > 1 ? cw / (data.length - 1) : 0;
+  data.forEach(function (d, i) {
+    if (!d) { points.push(null); return; }
+    var x = padL + i * step;
+    var y = padT + ch - (d.pct / 100 * ch);
+    points.push({ x: x, y: y, pct: d.pct, thin: d.thin, key: d.key });
+  });
+
+  // Draw line segments between consecutive non-null points
+  for (var i = 1; i < points.length; i++) {
+    if (!points[i] || !points[i - 1]) continue;
+    var seg = document.createElementNS(ns, 'line');
+    seg.setAttribute('x1', String(points[i - 1].x)); seg.setAttribute('y1', String(points[i - 1].y));
+    seg.setAttribute('x2', String(points[i].x)); seg.setAttribute('y2', String(points[i].y));
+    seg.setAttribute('stroke', 'var(--accent-cyan, #00bcd4)');
+    seg.setAttribute('stroke-width', points[i].thin || points[i - 1].thin ? '1' : '2');
+    seg.setAttribute('stroke-opacity', points[i].thin && points[i - 1].thin ? '0.4' : '1');
+    svg.appendChild(seg);
+  }
+
+  // Draw dots
+  points.forEach(function (p) {
+    if (!p) return;
+    var circle = document.createElementNS(ns, 'circle');
+    circle.setAttribute('cx', String(p.x)); circle.setAttribute('cy', String(p.y));
+    circle.setAttribute('r', p.thin ? '2.5' : '4');
+    circle.setAttribute('fill', pctColor(p.pct / 100));
+    if (p.thin) circle.setAttribute('opacity', '0.4');
+    svg.appendChild(circle);
+  });
+
+  // X-axis labels (every few days to avoid crowding)
+  var labelEvery = data.length <= 7 ? 1 : data.length <= 14 ? 2 : 5;
+  data.forEach(function (d, i) {
+    if (!d || i % labelEvery !== 0) return;
+    var x = padL + i * step;
+    var label = document.createElementNS(ns, 'text');
+    label.setAttribute('x', String(x)); label.setAttribute('y', String(height - 4));
+    label.setAttribute('text-anchor', 'middle'); label.setAttribute('fill', 'rgba(255,255,255,0.4)');
+    label.setAttribute('font-size', '8');
+    label.textContent = trendDayLabel(d.key);
+    svg.appendChild(label);
+  });
+
+  wrap.appendChild(svg);
+  return wrap;
+}
+
 /**
  * @param {HTMLElement} container
  * @param {object} ui the interface (study callbacks, toast, navigation)
@@ -246,7 +347,6 @@ export function renderPerformance(container, ui) {
   container.appendChild(tiles);
 
   // ---------- Folded sections ----------
-  // The sections live in their own area: the page itself never scrolls, and an open section scrolls inside it
   var secs = el('div', 'perf-sections');
   container.appendChild(secs);
   secs.appendChild(section('reviews', '📅', 'Reviews coming up', plan.dueCount + ' due', function (body) {
@@ -268,6 +368,88 @@ export function renderPerformance(container, ui) {
     });
     body.appendChild(chart);
   }));
+
+  // ---------- Accuracy trend ----------
+  secs.appendChild(section('trend', '📈', 'Accuracy trend', '', function (body) {
+    var history = storage.data && storage.data.history || {};
+    var trend7 = dailyAccuracyTrend(history.dailyCounts, history.dailyCorrect, 7, MIN_ANSWERS_FOR_STATS);
+    var anyData7 = trend7.some(function (d) { return d !== null; });
+    if (!anyData7) {
+      body.appendChild(el('p', 'perf-empty', 'Answer cards for a few days and your accuracy trend appears here.'));
+      return;
+    }
+    var chartBox = el('div', 'perf-trend-box');
+    chartBox.appendChild(buildTrendChart(trend7, 320, 140));
+    body.appendChild(chartBox);
+    body.appendChild(el('div', 'perf-note', 'Each dot is one day. Faded dots have fewer than ' + MIN_ANSWERS_FOR_STATS + ' answers behind them. Days with no study are gaps.'));
+
+    // 30-day: Pro gated
+    var btn30 = createElement('button', { className: 'btn btn-outline btn-sm', text: '📊 Show 30 days', attributes: { type: 'button', id: 'trend30Btn' } });
+    btn30.style.marginTop = '8px';
+    var proAllowed = checkGate('analytics_detail').allowed;
+    if (!proAllowed) {
+      var lock = el('span', 'perf-chip', '🔒 Pro');
+      lock.style.cssText = 'margin-left:6px;color:var(--accent-gold);font-size:11px';
+      btn30.appendChild(lock);
+    }
+    btn30.addEventListener('click', function () {
+      if (!checkGate('analytics_detail').allowed) {
+        requireGate('analytics_detail', { trigger: 'stats_trend_30d' });
+        return;
+      }
+      var trend30 = dailyAccuracyTrend(history.dailyCounts, history.dailyCorrect, 30, MIN_ANSWERS_FOR_STATS);
+      chartBox.textContent = '';
+      chartBox.appendChild(buildTrendChart(trend30, 320, 140));
+      btn30.disabled = true;
+      btn30.textContent = 'Showing 30 days';
+    });
+    body.appendChild(btn30);
+  }));
+
+  // ---------- Topic health (heat map + totals) ----------
+  var healthData = subjectHealth(cards, stats, Date.now());
+  var healthSummary = healthData.filter(function (h) { return h.state !== 'nodata'; });
+  var healthHint = healthSummary.length ? healthSummary.filter(function (h) { return h.state === 'overdue'; }).length + ' overdue' : '';
+  secs.appendChild(section('health', '🗺', 'Topic health', healthHint, function (body) {
+    var totals = cardTotals(cards, stats);
+    var totalsRow = el('div', 'perf-totals');
+    totalsRow.style.cssText = 'display:flex;gap:12px;flex-wrap:wrap;margin-bottom:10px';
+    [['📚', totals.total, 'Total'], ['👁', totals.seen, 'Seen'], ['📦', totals.remaining, 'Remaining'], ['⭐', totals.mastered, 'Mastered']].forEach(function (t) {
+      var box = el('div', 'perf-stat');
+      box.style.cssText = 'text-align:center;min-width:60px';
+      var v = el('div', 'perf-stat-val', t[0] + ' ' + t[1]);
+      box.appendChild(v);
+      box.appendChild(el('div', 'perf-stat-label', t[2]));
+      totalsRow.appendChild(box);
+    });
+    body.appendChild(totalsRow);
+
+    if (!healthData.length) { body.appendChild(el('p', 'perf-empty', 'No subjects with enough data yet.')); return; }
+    var grid = el('div', 'perf-health-grid');
+    grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px';
+    healthData.forEach(function (h) {
+      var style = HEALTH_STYLE[h.state];
+      var cell = el('div', 'perf-health-cell');
+      cell.style.cssText = 'padding:8px;border-radius:8px;border:2px solid ' + style.color + ';background:rgba(0,0,0,0.2);text-align:center';
+      cell.appendChild(el('div', '', style.icon));
+      cell.firstChild.style.fontSize = '18px';
+      var name = el('div', '', h.subject);
+      name.style.cssText = 'font-size:11px;font-weight:700;margin:2px 0';
+      cell.appendChild(name);
+      var label = el('div', '', style.label);
+      label.style.cssText = 'font-size:10px;color:' + style.color;
+      cell.appendChild(label);
+      if (h.state !== 'nodata') {
+        cell.appendChild(el('div', '', Math.round(h.avgR * 100) + '% remembered'));
+        cell.lastChild.style.cssText = 'font-size:9px;color:var(--text-muted);margin-top:2px';
+      }
+      cell.appendChild(el('div', '', h.seenCount + ' of ' + h.totalCards + ' seen'));
+      cell.lastChild.style.cssText = 'font-size:9px;color:var(--text-muted)';
+      grid.appendChild(cell);
+    });
+    body.appendChild(grid);
+    body.appendChild(el('div', 'perf-note', '🟢 Strong: remembered well, most cards on schedule. 🟡 Due: some cards are ready to review. 🔴 Overdue: memory is fading, review soon. ⚪ Not enough data: study more cards in this subject.'));
+  }, 'analytics_detail', 'See which subjects are strong, which need review, and how many cards you have left.'));
 
   // A card counts as mastered once it has been answered at least 3 times and is right 80% of the time or more
   var masteredBy = {};

@@ -9,6 +9,7 @@ import { setText, createElement, clearElement } from './dom.js';
 import { SUBJECTS } from './cardhub.js';
 import { canSpeak, cancelSpeech } from './tts.js';
 import { storage } from './storage.js';
+import { sessionRetention as sessionRetentionCalc } from './studystats.js';
 
 export var studyMethods = {
 
@@ -157,6 +158,47 @@ export var studyMethods = {
     });
     header.appendChild(statsRow);
     container.appendChild(header);
+
+    // Study streak status
+    var streakStatus = null;
+    try { streakStatus = storage.getStreakStatus(); } catch (e) { /* storage not loaded yet */ }
+    if (streakStatus) {
+      var streakLine = createElement('div');
+      streakLine.style.cssText = 'text-align:center;font-size:12px;color:var(--text-secondary);margin:2px 0 6px';
+      var streakText = '🔥 Study streak: ' + streakStatus.streak + (streakStatus.streak === 1 ? ' day' : ' days');
+      if (streakStatus.atRisk) streakText += ' (at risk today)';
+      if (streakStatus.playedToday) streakText += ' ✅';
+      streakLine.textContent = streakText;
+      container.appendChild(streakLine);
+    }
+
+    // FSRS estimated retention for subjects touched in this session
+    var _ret = [];
+    try {
+      var _cardStats = storage.get('cardStats') || {};
+      var touchedCards = (missed || []).concat((fm.cards || []).filter(function (c) { return c; }).map(function (c) { return { card: c }; }));
+      _ret = sessionRetentionCalc(touchedCards, _cardStats, Date.now());
+    } catch (e) { /* storage not loaded yet */ }
+    if (_ret.length > 0) {
+      var retBox = createElement('div');
+      retBox.style.cssText = 'text-align:center;margin:0 0 8px';
+      var retTitle = createElement('div', { text: '🧠 Estimated memory' });
+      retTitle.style.cssText = 'font-size:11px;font-weight:700;color:var(--text-muted);margin-bottom:2px';
+      retBox.appendChild(retTitle);
+      _ret.forEach(function (sr) {
+        var pct = Math.round(sr.retention * 100);
+        var color = pct >= 80 ? 'var(--accent-green)' : pct >= 50 ? 'var(--accent-gold)' : 'var(--accent-red)';
+        var line = createElement('span');
+        line.style.cssText = 'display:inline-block;margin:0 6px;font-size:11px';
+        line.textContent = sr.subject + ': ';
+        var val = createElement('span');
+        val.style.cssText = 'font-weight:800;color:' + color;
+        val.textContent = pct + '%';
+        line.appendChild(val);
+        retBox.appendChild(line);
+      });
+      container.appendChild(retBox);
+    }
 
     // Missed cards
     if (missed.length > 0) {

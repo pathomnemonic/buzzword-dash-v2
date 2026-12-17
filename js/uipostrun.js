@@ -18,6 +18,8 @@ import { getReferralCode } from './referral.js';
 import { openPaywall } from './proui.js';
 import { buildReferralBanner } from './referralbanner.js';
 import { countReferralShare } from './referralstats.js';
+import { storage } from './storage.js';
+import { sessionRetention } from './studystats.js';
 
 export var postRunMethods = {
 
@@ -118,6 +120,48 @@ export var postRunMethods = {
       statsRow.appendChild(stat);
     });
     content.appendChild(statsRow);
+
+    // Study streak status
+    var streakStatus = null;
+    try { streakStatus = storage.getStreakStatus(); } catch (e) { /* storage not loaded yet */ }
+    if (streakStatus) {
+      var streakLine = createElement('div', { className: 'post-streak-status' });
+      streakLine.style.cssText = 'text-align:center;font-size:12px;color:var(--text-secondary);margin:4px 0';
+      var streakText = '🔥 Study streak: ' + streakStatus.streak + (streakStatus.streak === 1 ? ' day' : ' days');
+      if (streakStatus.atRisk) streakText += ' (at risk today)';
+      if (streakStatus.playedToday) streakText += ' ✅';
+      streakLine.textContent = streakText;
+      content.appendChild(streakLine);
+    }
+
+    // FSRS estimated retention for subjects touched in this session.
+    // Retention for a subject = average currentRetrievability of that subject's seen cards
+    // touched in the session that have stability > 0 and lastReview set.
+    var _sessionRetention = [];
+    try {
+      var _cardStats = storage.get('cardStats') || {};
+      _sessionRetention = sessionRetention(game.runCards, _cardStats, Date.now());
+    } catch (e) { /* storage not loaded yet */ }
+    if (_sessionRetention.length > 0) {
+      var retBox = createElement('div', { className: 'post-retention' });
+      retBox.style.cssText = 'margin:6px 0 2px;text-align:center';
+      var retTitle = createElement('div', { text: '🧠 Estimated memory' });
+      retTitle.style.cssText = 'font-size:11px;font-weight:700;color:var(--text-muted);margin-bottom:2px';
+      retBox.appendChild(retTitle);
+      _sessionRetention.forEach(function (sr) {
+        var pct = Math.round(sr.retention * 100);
+        var color = pct >= 80 ? 'var(--accent-green)' : pct >= 50 ? 'var(--accent-gold)' : 'var(--accent-red)';
+        var line = createElement('span');
+        line.style.cssText = 'display:inline-block;margin:0 6px;font-size:11px';
+        line.textContent = sr.subject + ': ';
+        var val = createElement('span');
+        val.style.cssText = 'font-weight:800;color:' + color;
+        val.textContent = pct + '%';
+        line.appendChild(val);
+        retBox.appendChild(line);
+      });
+      content.appendChild(retBox);
+    }
 
     // The review: two big buttons under the numbers. Each opens the cards in a full-screen pop-up, so the page
     // itself stays one calm screen (nothing is expanded until the player asks)

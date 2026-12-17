@@ -30,10 +30,10 @@ describe('Performance tab', () => {
     expect(c.querySelector('.perf-hero')).not.toBeNull();
     expect(c.querySelectorAll('.perf-tile')).toHaveLength(3);
     const sections = [...c.querySelectorAll('details.perf-section')];
-    expect(sections.map((s) => s.querySelector('.perf-title').textContent)).toEqual(['Reviews coming up', 'Subjects', 'Weakest concepts', 'Lifetime', 'Plan settings']);
+    expect(sections.map((s) => s.querySelector('.perf-title').textContent)).toEqual(['Reviews coming up', 'Accuracy trend', 'Topic health', 'Subjects', 'Weakest concepts', 'Lifetime', 'Plan settings']);
     expect(sections.every((s) => !s.open)).toBe(true);
     // the page shows little text until something is opened
-    expect(c.textContent.length).toBeLessThan(700);
+    expect(c.textContent.length).toBeLessThan(800);
   });
 
   it('shows one next study step on a big button, with no list of other suggestions', () => {
