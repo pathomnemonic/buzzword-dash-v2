@@ -11,6 +11,13 @@ import { describeRules } from './rules.js';
 import { runVerdict } from './flavor.js';
 import { trapFocus, releaseFocusTrap } from './uihelpers.js';
 import { openCardReport } from './cardreport.js';
+import { shareText } from './platform.js';
+import { shareLink } from './analytics/index.js';
+import { appPublicUrl } from './publicurl.js';
+import { getReferralCode } from './referral.js';
+import { openPaywall } from './proui.js';
+import { buildReferralBanner } from './referralbanner.js';
+import { countReferralShare } from './referralstats.js';
 
 export var postRunMethods = {
 
@@ -32,6 +39,12 @@ export var postRunMethods = {
     corners.appendChild(shareBtn);
     corners.appendChild(createElement('span', { attributes: { id: 'postImageSlot' } }));
     content.appendChild(corners);
+
+    // Referral banner: "You got a free month of Pro!" — shown once per redemption, dismissible
+    var refBanner = buildReferralBanner({
+      onOpenPro: function () { openPaywall({ trigger: 'referral_banner_postrun' }); }
+    });
+    if (refBanner) content.appendChild(refBanner);
 
     // Header
     var header = createElement('div', { className: 'post-header' });
@@ -149,6 +162,33 @@ export var postRunMethods = {
       qrBtn.addEventListener('click', function () { self.showQuickReview(missed); });
       secRow.appendChild(qrBtn);
       content.appendChild(secRow);
+    }
+
+    // Referral invite: "Invite a friend" strip at the bottom of the summary.
+    // No proLive() gate: the referral grows the user base and is gated by the server (real account required).
+    // The strip only renders when the player has a cached referral code (signed in, not a guest, code fetched).
+    var refCode = getReferralCode();
+    if (refCode) {
+      var inviteStrip = createElement('div', { className: 'post-referral-invite', attributes: { id: 'postReferralInvite' } });
+      inviteStrip.style.cssText = 'text-align:center;padding:10px 12px;margin:10px 0 0;background:rgba(187,102,255,0.08);border:1px solid rgba(187,102,255,0.25);border-radius:10px';
+      var inviteText = createElement('div', { text: '👋 Invite a friend and you both get a month of Pro free' });
+      inviteText.style.cssText = 'font-size:13px;font-weight:700;color:var(--text-primary,#fff);margin-bottom:6px';
+      inviteStrip.appendChild(inviteText);
+      var inviteBtn = createElement('button', { className: 'btn btn-gold btn-sm', text: '📤 Share my link', attributes: { type: 'button', id: 'postReferralShareBtn' } });
+      inviteBtn.addEventListener('click', function () {
+        var url = appPublicUrl();
+        shareText({ title: 'Dx Dash', text: 'Come play Dx Dash with me: join with my link and we both get a month of Pro free.', url: url ? shareLink(url, 'referral') : undefined, kind: 'referral', surface: 'postrun' }).then(function (how) {
+          countReferralShare();
+          track('referral_share', { surface: 'postrun', how: how || 'unknown' });
+          if (how === 'copied') {
+            setText(inviteText, 'Link copied. Send it to a friend!');
+          } else if (how === 'failed') {
+            setText(inviteText, 'Sharing did not work here. Find your code in Settings.');
+          }
+        });
+      });
+      inviteStrip.appendChild(inviteBtn);
+      content.appendChild(inviteStrip);
     }
 
     this.show('screenPostRun');

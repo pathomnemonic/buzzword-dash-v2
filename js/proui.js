@@ -15,6 +15,8 @@ import { appPublicUrl } from './publicurl.js';
 import { getIap } from './iap.js';
 import { proLive, isPro, checkGate, proStatus, proPlans, buyPlan, restorePro, redeemCode, refreshPro, startProTrial, proWebUrl, webCheckoutEnabled, webPlans, webBuy, webManage, hasAccount, canCancel, cancelSubscription, trialAvailable, subscriptionState, proGiftState, PRO_FEATURES, libraryUnlocked } from './pro.js';
 import { libraryCounts } from './cardhub.js';
+import { noteManualReferralClaim } from './referralbanner.js';
+import { countReferralShare, getReferralShareCount } from './referralstats.js';
 
 var _lb = null;       // the leaderboard service, once it is ready (for codes and the server's answer)
 var _toast = function () {};
@@ -366,6 +368,8 @@ export function renderReferralRow(container) {
   shareBtn.addEventListener('click', function () {
     var url = appPublicUrl();
     shareText({ title: 'Dx Dash', text: 'Come play Dx Dash with me: join with my link and we both get a month of Pro free.', url: url ? shareLink(url, 'referral') : undefined, kind: 'referral', surface: 'settings' }).then(function (how) {
+      countReferralShare();
+      track('referral_share', { surface: 'settings', how: how || 'unknown' });
       if (how === 'copied') setText(mine, 'Link copied. Send it to a friend!');
       else if (how === 'failed') setText(mine, 'Sharing did not work here. Your code is in the line above: a friend can type it in instead.');
     });
@@ -393,8 +397,13 @@ export function renderReferralRow(container) {
     _lb.claimReferral(input.value).then(function (r) {
       if (r && r.ok) {
         track('paywall_action', { action: 'referral_ok', trigger: 'settings' });
+        // Capture the code BEFORE clearing the input
+        var claimedCode = input.value;
         setText(msg, 'Done! You and your friend each got 30 days of Pro. 🎉');
         input.value = '';
+        // Note the manual claim for the banner, and tell the app a referral landed
+        noteManualReferralClaim(claimedCode);
+        if (typeof document !== 'undefined') document.dispatchEvent(new CustomEvent('dx:referral-claimed'));
         return refreshPro({ lb: _lb }).then(function () { if (_lb.getMyReferral) return _lb.getMyReferral().then(fillMine); });
       }
       track('paywall_action', { action: 'referral_failed', trigger: 'settings' });
@@ -580,4 +589,65 @@ export function renderLibraryBanner(container, trigger) {
   box.appendChild(btn);
   container.insertBefore(box, container.firstChild);
   return box;
+}
+
+/**
+ * Referral dashboard: friends joined, Pro earned, invites shared.
+ * Mounted in Settings → About & help, below the referral invite row.
+ * No proLive() gate needed: this is called only from the about section which already has the referral row gated.
+ * @param {HTMLElement} container
+ */
+export function renderReferralDashboard(container) {
+  if (!container || !proLive()) return;
+  var wrap = createElement('div', { className: 'referral-dashboard', attributes: { 'data-setting': 'referral-dashboard', id: 'referralDashboard' } });
+  wrap.style.cssText = 'display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0 6px;text-align:center';
+
+  function tile(value, label, sublabel) {
+    var t = createElement('div', { className: 'referral-tile' });
+    t.style.cssText = 'padding:8px 4px;background:rgba(187,102,255,0.06);border:1px solid rgba(187,102,255,0.15);border-radius:8px';
+    var v = createElement('div', { text: String(value) });
+    v.style.cssText = 'font-size:20px;font-weight:800;color:var(--accent-gold,#ffd24a)';
+    t.appendChild(v);
+    var l = createElement('div', { text: label });
+    l.style.cssText = 'font-size:11px;font-weight:700;color:var(--text-primary,#fff);margin-top:2px';
+    t.appendChild(l);
+    if (sublabel) {
+      var s = createElement('div', { text: sublabel });
+      s.style.cssText = 'font-size:9px;color:var(--text-muted,#888);margin-top:1px';
+      t.appendChild(s);
+    }
+    return t;
+  }
+
+  // Local share count (the only source for "invites shared")
+  var localShares = getReferralShareCount();
+  var sharesTile = tile(localShares, 'Invites shared', 'on this device');
+
+  // Server numbers: joined and earned_days, loaded async
+  var joinedTile = tile('…', 'Friends joined', 'from server');
+  var earnedTile = tile('…', 'Pro earned', 'months');
+
+  wrap.appendChild(joinedTile);
+  wrap.appendChild(earnedTile);
+  wrap.appendChild(sharesTile);
+  container.appendChild(wrap);
+
+  if (_lb && _lb.getMyReferral) {
+    _lb.getMyReferral().then(function (info) {
+      if (!info) {
+        setText(joinedTile.firstChild, '0');
+        setText(earnedTile.firstChild, '0');
+        return;
+      }
+      setText(joinedTile.firstChild, String(info.joined || 0));
+      var months = Math.round((info.earnedDays || 0) / 30);
+      setText(earnedTile.firstChild, String(months));
+    }).catch(function () {
+      setText(joinedTile.firstChild, '?');
+      setText(earnedTile.firstChild, '?');
+    });
+  } else {
+    setText(joinedTile.firstChild, '0');
+    setText(earnedTile.firstChild, '0');
+  }
 }

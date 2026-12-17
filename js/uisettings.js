@@ -6,7 +6,7 @@
  */
 
 import { requireGate, proGiftState, buyPremiumItem, itemPriceLabel, itemsAvailable, probeItems, hasAccount } from './pro.js';
-import { renderProTab, renderRedeemRow, renderReferralRow, applyProLock } from './proui.js';
+import { renderProTab, renderRedeemRow, renderReferralRow, renderReferralDashboard, applyProLock } from './proui.js';
 import { renderPushSettings } from './pushshareui.js';
 import { tipJarReady } from './tipjar.js';
 import { openTipJar } from './tipui.js';
@@ -606,6 +606,7 @@ export var settingsMethods = {
       }
       renderRedeemRow(content); // folded away at the very bottom, and only once Pro is switched on
       renderReferralRow(content); // invite a friend, beside the redeem code
+      renderReferralDashboard(content); // referral stats: joined, earned, shared
     }
 
     this.applySettings();

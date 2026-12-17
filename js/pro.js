@@ -345,6 +345,8 @@ export function refreshPro(deps) {
           if (!res || !res.ok) return null;
           return lb.getMyPro().then(function (r2) {
             if (r2 && !r2.error && r2.active) found.push({ source: 'server', active: true, until: r2.until ? new Date(r2.until).getTime() : undefined, plan: r2.plan, trial: !!r2.trial, since: r2.since ? new Date(r2.since).getTime() : undefined });
+            // Tell the UI a referral reward just landed, so the banner can appear
+            if (typeof document !== 'undefined') document.dispatchEvent(new CustomEvent('dx:referral-claimed'));
             return res;
           });
         });
