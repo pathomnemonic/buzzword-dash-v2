@@ -4,6 +4,7 @@
  *
  * Messages in:  {type: 'read', file}
  * Messages out: {type: 'progress', stage, done, total} | {type: 'cards', batch} | {type: 'done', stats} | {type: 'error', code, message}
+ * The stats object in 'done' now includes noteTypes (an array of {name, fields}).
  * Cancelling is done by the page terminating the worker.
  */
 

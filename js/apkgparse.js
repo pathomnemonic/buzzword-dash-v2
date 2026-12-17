@@ -54,6 +54,82 @@ function isMemoryError(e) {
 function tick() { return new Promise(function (resolve) { setTimeout(resolve, 0); }); }
 
 /**
+ * Read the note type definitions from the collection database.
+ * Returns an array of { name, fields: string[] } sorted by note type id,
+ * or an empty array when the definitions cannot be read.
+ *
+ * collection.anki2 / collection.anki21: the `col` table has a `models` column
+ * containing a JSON object keyed by model id. Each model has `name` and `flds`
+ * (an array of objects with `name` and `ord`).
+ *
+ * collection.anki21b: the `notetypes` table has `id`, `name` and `config` (protobuf blob).
+ * Field names live in a separate `fields` table. We try `fields` first, then fall back
+ * to just the note type name with no field names.
+ *
+ * @param {object} db sql.js Database
+ * @param {string} format the database file name (collection.anki2, collection.anki21, collection.anki21b)
+ * @returns {Array<{name: string, fields: string[]}>}
+ */
+function readNoteTypes(db, format) {
+  try {
+    if (format === 'collection.anki21b') {
+      // Newer format: try the notetypes + fields tables
+      var types = [];
+      var typesById = Object.create(null);
+      try {
+        var ntRows = db.exec('SELECT id, name FROM notetypes ORDER BY id');
+        if (ntRows[0] && ntRows[0].values) {
+          ntRows[0].values.forEach(function (row) {
+            var entry = { name: String(row[1] || ''), fields: [] };
+            typesById[row[0]] = entry;
+            types.push(entry);
+          });
+        }
+      } catch (e) { return []; }
+      // Try to read field names from the fields table
+      try {
+        var fldRows = db.exec('SELECT ntid, name, ord FROM fields ORDER BY ntid, ord');
+        if (fldRows[0] && fldRows[0].values) {
+          fldRows[0].values.forEach(function (row) {
+            var t = typesById[row[0]];
+            if (t) t.fields.push(String(row[1] || ''));
+          });
+        }
+      } catch (e) {
+        // fields table may not exist; note type names are still useful
+      }
+      return types;
+    }
+
+    // collection.anki2 / collection.anki21: read from col.models
+    var colRows = db.exec('SELECT models FROM col LIMIT 1');
+    if (!colRows[0] || !colRows[0].values || !colRows[0].values[0]) return [];
+    var modelsJson = colRows[0].values[0][0];
+    if (typeof modelsJson !== 'string') return [];
+    var models = JSON.parse(modelsJson);
+    var result = [];
+    // Sort by model id for stable ordering
+    var ids = Object.keys(models).sort(function (a, b) { return Number(a) - Number(b); });
+    ids.forEach(function (mid) {
+      var m = models[mid];
+      if (!m) return;
+      var name = String(m.name || '');
+      var fields = [];
+      if (Array.isArray(m.flds)) {
+        // Sort by ord
+        var sorted = m.flds.slice().sort(function (a, b) { return (a.ord || 0) - (b.ord || 0); });
+        sorted.forEach(function (f) { fields.push(String(f.name || '')); });
+      }
+      result.push({ name: name, fields: fields });
+    });
+    return result;
+  } catch (e) {
+    // Any failure reading note types is non-fatal: the import still works with positional fallback
+    return [];
+  }
+}
+
+/**
  * Read an Anki package.
  * @param {Blob|{arrayBuffer: function}} file
  * @param {object} o
@@ -62,7 +138,7 @@ function tick() { return new Promise(function (resolve) { setTimeout(resolve, 0)
  * @param {function(): boolean} [o.isCancelled]
  * @param {function(): Promise<object>} [o.loadSql] default loadSqlJs (tests pass their own)
  * @param {number} [o.notesPerPage]
- * @returns {Promise<{warnings: string[], notes: number, cards: number, mediaSkipped: number, truncated: boolean, format: string}>}
+ * @returns {Promise<{warnings: string[], notes: number, cards: number, mediaSkipped: number, truncated: boolean, format: string, noteTypes: Array<{name: string, fields: string[]}>}>}
  * @throws {ApkgError} (see friendlyApkgMessage)
  */
 export async function readApkg(file, o) {
@@ -89,7 +165,7 @@ export async function readApkg(file, o) {
   // ---- open it ----
   progress('sql', 0, 1);
   var db = null;
-  var stats = { warnings: warnings, notes: 0, cards: 0, mediaSkipped: 0, truncated: false, format: entry.name };
+  var stats = { warnings: warnings, notes: 0, cards: 0, mediaSkipped: 0, truncated: false, format: entry.name, noteTypes: [] };
   try {
     var SQL = await (o.loadSql || loadSqlJs)();
     check();
@@ -98,6 +174,10 @@ export async function readApkg(file, o) {
     }
     dbBytes = null; // sql.js keeps its own view of the bytes now; nothing else here needs them
     progress('sql', 1, 1);
+
+    // Read note type definitions (non-fatal if it fails)
+    stats.noteTypes = readNoteTypes(db, entry.name);
+
     await readNotes(db, emit, progress, cancelled, pageSize, stats);
   } catch (e) {
     if (e instanceof ApkgError) throw e;

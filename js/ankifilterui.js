@@ -18,6 +18,7 @@ var ROWS_PER_LEVEL = 150;
 var MAX_ROWS_TOTAL = 400;   // rows on the page at once, however many tags match (20,000 tag levels is normal for a big deck)
 var ASYNC_ABOVE = 4000;     // decks bigger than this build their tag tree in slices, with a progress bar
 var WARN_BYTES = 3.5 * 1024 * 1024; // localStorage fallback: about 5 MB per site, and it holds the save data too
+var SAMPLE_COUNT = 5;       // how many cards to show in the preview sample
 
 var C = {
   muted: 'var(--text-secondary, #aaa)',
@@ -43,11 +44,106 @@ function fmtN(n) { return Number(n).toLocaleString('en-US'); }
 function fmtMB(bytes) { return (bytes / (1024 * 1024)).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0) + ' MB'; }
 
 /**
+ * Render the detected fields section.
+ * @param {Array<{name: string, fields: string[]}>} noteTypes
+ * @param {object|null} detectedShape - from parseDelimitedText
+ * @returns {HTMLElement|null}
+ */
+function renderFieldsInfo(noteTypes, detectedShape) {
+  var wrap = h('div', { className: 'anki-fields', style: { fontSize: '11px', color: C.muted, lineHeight: '1.5', margin: '6px 0 8px', padding: '6px 8px', border: '1px solid ' + C.line, borderRadius: '8px' } });
+
+  if (noteTypes && noteTypes.length > 0) {
+    var hasAnyFields = noteTypes.some(function (nt) { return nt.fields && nt.fields.length > 0; });
+    if (hasAnyFields) {
+      wrap.appendChild(h('div', { text: 'Detected fields:', style: { fontWeight: '600', marginBottom: '2px' } }));
+      noteTypes.forEach(function (nt) {
+        if (!nt.fields || !nt.fields.length) return;
+        if (noteTypes.length > 1) {
+          wrap.appendChild(h('div', { text: nt.name || '(unnamed note type)', style: { fontWeight: '600', marginTop: '4px' } }));
+        }
+        nt.fields.forEach(function (fname, idx) {
+          var role = idx === 0 ? ' (front)' : (idx === 1 ? ' (back)' : ' (extra)');
+          wrap.appendChild(h('div', { text: (idx + 1) + '. ' + fname + role, style: { paddingLeft: '8px' } }));
+        });
+      });
+    } else {
+      // Note type names but no field names
+      wrap.appendChild(h('div', { text: 'Note types: ' + noteTypes.map(function (nt) { return nt.name || '(unnamed)'; }).join(', ') }));
+      wrap.appendChild(h('div', { text: 'Field names could not be read. Field 1 is the front, field 2 the back, fields 3+ are extra teaching text.' }));
+    }
+    return wrap;
+  }
+
+  if (detectedShape) {
+    wrap.appendChild(h('div', { text: 'Detected format:', style: { fontWeight: '600', marginBottom: '2px' } }));
+    wrap.appendChild(h('div', { text: 'Delimiter: ' + detectedShape.delimiter + (detectedShape.hasDirectives ? ' (from Anki directives)' : ' (auto detected)') }));
+    if (detectedShape.droppedColumns && detectedShape.droppedColumns.length) {
+      wrap.appendChild(h('div', { text: 'Anki metadata columns dropped: ' + detectedShape.droppedColumns.join(', ') }));
+    }
+    wrap.appendChild(h('div', { text: 'Column 1 is the front, column 2 the back, further columns are extra teaching text.' }));
+    return wrap;
+  }
+
+  // Positional fallback: no note types and no detected shape
+  wrap.appendChild(h('div', { text: 'Field 1 is the front, field 2 the back, fields 3+ are extra teaching text.' }));
+  return wrap;
+}
+
+/**
+ * Render a sample of up to SAMPLE_COUNT cards.
+ * @param {object[]} records
+ * @returns {HTMLElement|null}
+ */
+function renderSample(records) {
+  if (!records || !records.length) return null;
+  var wrap = h('div', { className: 'anki-sample', style: { fontSize: '11px', color: C.muted, lineHeight: '1.5', margin: '6px 0 8px' } });
+  wrap.appendChild(h('div', { text: 'Sample cards:', style: { fontWeight: '600', marginBottom: '2px' } }));
+  var count = Math.min(records.length, SAMPLE_COUNT);
+  for (var i = 0; i < count; i++) {
+    var r = records[i];
+    var front = (r.front || '').slice(0, 70);
+    var back = (r.back || '').slice(0, 50);
+    wrap.appendChild(h('div', { text: '\u2022 ' + front + '  \u2192  ' + back, style: { paddingLeft: '4px' } }));
+  }
+  return wrap;
+}
+
+/**
+ * Render warning detail: first 3 shown, all in a scrollable log.
+ * @param {HTMLElement} parent
+ * @param {string[]} warnings
+ * @param {string[]} [parseWarnings] - additional parse warnings to merge
+ */
+function renderWarnings(parent, warnings, parseWarnings) {
+  var all = (parseWarnings || []).concat(warnings || []);
+  if (!all.length) return;
+  var shown = Math.min(all.length, 3);
+  for (var i = 0; i < shown; i++) {
+    parent.appendChild(h('div', { text: all[i], style: { fontSize: '11px', color: C.gold, lineHeight: '1.5' } }));
+  }
+  if (all.length > 1) {
+    var log = h('div', {
+      className: 'anki-warning-log',
+      style: {
+        maxHeight: '120px', overflowY: 'auto', fontSize: '11px', color: C.gold,
+        border: '1px solid ' + C.line, borderRadius: '6px', padding: '6px',
+        marginTop: '4px', lineHeight: '1.5', whiteSpace: 'pre-wrap'
+      },
+      attrs: { 'aria-label': 'All warnings' }
+    });
+    log.textContent = all.join('\n');
+    parent.appendChild(log);
+  }
+}
+
+/**
  * @param {HTMLElement} host emptied and filled
  * @param {object} o
  * @param {object[]} o.records parsed cards ({front, back, teach, tags, key, suspended, buried, hasExtra})
  * @param {string[]} [o.warnings]
  * @param {string} [o.title] the file name
+ * @param {Array<{name: string, fields: string[]}>} [o.noteTypes]
+ * @param {object|null} [o.detectedShape]
  * @param {{count: number, bytes: number, keys: Object<string, boolean>, limit: number, hardLimit: number, setLimit: function(number): number}} o.store
  *        what My Cards holds now: how many cards, how many bytes, which Anki keys, the limit the player allows
  * @param {function(object[], {onProgress: function(number, number)}): Promise<object>} o.onImport
@@ -61,7 +157,7 @@ export function renderFilterPanel(host, o) {
   // A big deck: say what is happening, build the tag tree in slices (the page stays usable), then show the panel
   while (host.firstChild) host.removeChild(host.firstChild);
   var wait = h('div', { attrs: { role: 'status' }, style: { border: '1px solid ' + C.line, borderRadius: '12px', padding: '12px', margin: '10px 0', fontSize: '12px', color: C.muted } });
-  wait.appendChild(h('div', { text: 'Found ' + fmtN(records.length) + ' cards. Sorting out the tags…', style: { marginBottom: '6px' } }));
+  wait.appendChild(h('div', { text: 'Found ' + fmtN(records.length) + ' cards. Sorting out the tags\u2026', style: { marginBottom: '6px' } }));
   var bar = h('progress', { attrs: { max: '100', value: '0', 'aria-label': 'Preparing tags' }, style: { width: '100%' } });
   wait.appendChild(bar);
   host.appendChild(wait);
@@ -105,12 +201,20 @@ function renderPanel(host, o, tree) {
   var box = h('div', { className: 'anki-filter', style: { border: '1px solid ' + C.line, borderRadius: '12px', padding: '12px', margin: '10px 0', background: 'rgba(20,10,50,.35)' } });
   box.appendChild(h('div', { text: 'Found ' + fmtN(records.length) + ' card' + (records.length === 1 ? '' : 's') + (o.title ? ' in ' + o.title : ''), style: { fontWeight: '700', fontSize: '14px' } }));
   box.appendChild(h('div', {
-    text: fmtN(counts.tagged) + ' tagged' + (counts.suspended ? ' · ' + fmtN(counts.suspended) + ' suspended' : '') + (counts.buried ? ' · ' + fmtN(counts.buried) + ' buried' : '') + (counts.extra ? ' · ' + fmtN(counts.extra) + ' with extra fields' : '') + '. Pick what you want below; it is read on this device only.',
+    text: fmtN(counts.tagged) + ' tagged' + (counts.suspended ? ' \u00B7 ' + fmtN(counts.suspended) + ' suspended' : '') + (counts.buried ? ' \u00B7 ' + fmtN(counts.buried) + ' buried' : '') + (counts.extra ? ' \u00B7 ' + fmtN(counts.extra) + ' with extra fields' : '') + '. Pick what you want below; it is read on this device only.',
     style: { fontSize: '11px', color: C.muted, margin: '2px 0 8px', lineHeight: '1.5' }
   }));
   if (o.warnings && o.warnings.length) {
     box.appendChild(h('div', { text: o.warnings.slice(0, 2).join(' '), style: { fontSize: '11px', color: C.gold, marginBottom: '8px' } }));
   }
+
+  // ----- detected fields -----
+  var fieldsEl = renderFieldsInfo(o.noteTypes || [], o.detectedShape || null);
+  if (fieldsEl) box.appendChild(fieldsEl);
+
+  // ----- card sample -----
+  var sampleEl = renderSample(records);
+  if (sampleEl) box.appendChild(sampleEl);
 
   // ----- quick filters -----
   var chipEls = {};
@@ -159,7 +263,7 @@ function renderPanel(host, o, tree) {
   var treeEl = h('div', { attrs: { role: 'tree', 'aria-label': 'Tags' }, style: { maxHeight: '320px', overflowY: 'auto', border: '1px solid ' + C.line, borderRadius: '8px', padding: '6px', marginTop: '6px', fontSize: '12px' } });
   var bar = h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' } });
   if (hasTree) {
-    searchEl = h('input', { type: 'search', attrs: { placeholder: 'Search tags…', 'aria-label': 'Search tags' }, style: { flex: '1', minWidth: '120px', padding: '6px 8px', borderRadius: '8px', background: 'rgba(20,10,50,.6)', color: 'var(--text-primary, #fff)', border: '1px solid ' + C.line, fontSize: '12px' } });
+    searchEl = h('input', { type: 'search', attrs: { placeholder: 'Search tags\u2026', 'aria-label': 'Search tags' }, style: { flex: '1', minWidth: '120px', padding: '6px 8px', borderRadius: '8px', background: 'rgba(20,10,50,.6)', color: 'var(--text-primary, #fff)', border: '1px solid ' + C.line, fontSize: '12px' } });
     var tmr = null;
     searchEl.addEventListener('input', function () {
       clearTimeout(tmr);
@@ -188,7 +292,7 @@ function renderPanel(host, o, tree) {
     var st = stateOf(ids, sel, mask);
     var row = h('div', { attrs: { role: 'treeitem', 'aria-level': String(depth + 1) }, style: { display: 'flex', alignItems: 'center', gap: '6px', padding: '3px 2px 3px ' + (depth * 14) + 'px', opacity: st.total === 0 ? '0.45' : '1' } });
     if (expandable) row.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
-    var tw = h('button', { type: 'button', text: expandable ? (isOpen ? '▾' : '▸') : '', attrs: { 'aria-label': expandable ? (isOpen ? 'Collapse ' : 'Expand ') + label : '', tabindex: expandable ? '0' : '-1' }, style: { width: '22px', height: '22px', background: 'none', border: 'none', color: 'inherit', cursor: expandable ? 'pointer' : 'default', padding: '0', flex: 'none' } });
+    var tw = h('button', { type: 'button', text: expandable ? (isOpen ? '\u25BE' : '\u25B8') : '', attrs: { 'aria-label': expandable ? (isOpen ? 'Collapse ' : 'Expand ') + label : '', tabindex: expandable ? '0' : '-1' }, style: { width: '22px', height: '22px', background: 'none', border: 'none', color: 'inherit', cursor: expandable ? 'pointer' : 'default', padding: '0', flex: 'none' } });
     if (expandable) tw.addEventListener('click', function () { expanded[path] = !isOpen; renderTree(); });
     var cb = h('input', { type: 'checkbox', attrs: { 'aria-label': label } });
     cb.checked = st.state === 'all';
@@ -272,9 +376,10 @@ function renderPanel(host, o, tree) {
   var importBtn = h('button', { type: 'button', className: 'btn btn-primary btn-block', text: 'Import', style: { marginTop: '8px' }, attrs: { 'data-role': 'filter-import' } });
   var closeBtn = h('button', { type: 'button', className: 'btn btn-outline btn-block', text: 'Cancel', style: { marginTop: '6px' } });
   var resultEl = h('div', { attrs: { role: 'status' }, style: { marginTop: '8px', fontSize: '12px', lineHeight: '1.5' } });
+  var warningDetailEl = h('div', { className: 'anki-result-warnings', style: { marginTop: '4px' } });
   var progressLabel = h('div', { attrs: { 'aria-live': 'polite' }, style: { fontSize: '11px', color: C.muted, marginTop: '4px', display: 'none' } });
   var stopBtn = h('button', { type: 'button', className: 'btn btn-outline btn-block', text: 'Stop import', style: { marginTop: '6px', display: 'none' }, attrs: { 'data-role': 'filter-stop' } });
-  box.appendChild(summary); box.appendChild(detail); box.appendChild(spaceEl); box.appendChild(limitRow); box.appendChild(progress); box.appendChild(progressLabel); box.appendChild(importBtn); box.appendChild(stopBtn); box.appendChild(closeBtn); box.appendChild(resultEl);
+  box.appendChild(summary); box.appendChild(detail); box.appendChild(spaceEl); box.appendChild(limitRow); box.appendChild(progress); box.appendChild(progressLabel); box.appendChild(importBtn); box.appendChild(stopBtn); box.appendChild(closeBtn); box.appendChild(resultEl); box.appendChild(warningDetailEl);
   host.appendChild(box);
 
   function chosenRecords() { return chosenIds(sel, mask).map(function (i) { return records[i]; }); }
@@ -321,7 +426,7 @@ function renderPanel(host, o, tree) {
   }
 
   var cancelRequested = false;
-  stopBtn.addEventListener('click', function () { cancelRequested = true; stopBtn.disabled = true; progressLabel.textContent = 'Stopping…'; });
+  stopBtn.addEventListener('click', function () { cancelRequested = true; stopBtn.disabled = true; progressLabel.textContent = 'Stopping\u2026'; });
   importBtn.addEventListener('click', async function () {
     if (busy) return;
     var picked = chosenRecords();
@@ -334,8 +439,9 @@ function renderPanel(host, o, tree) {
     progress.style.display = '';
     progressLabel.style.display = '';
     progress.value = 0;
-    progressLabel.textContent = 'Checking cards…';
+    progressLabel.textContent = 'Checking cards\u2026';
     resultEl.textContent = '';
+    while (warningDetailEl.firstChild) warningDetailEl.removeChild(warningDetailEl.firstChild);
     try {
       var res = await o.onImport(picked, {
         isCancelled: function () { return cancelRequested || destroyed; },
@@ -344,7 +450,7 @@ function renderPanel(host, o, tree) {
           // checking the cards is the first 60% of the bar, writing them the rest
           var frac = total ? done / total : 1;
           progress.value = Math.round(phase === 'save' ? 60 + frac * 40 : frac * 60);
-          if (!cancelRequested) progressLabel.textContent = (phase === 'save' ? 'Saving ' : 'Checking ') + fmtN(done) + ' of ' + fmtN(total) + '…';
+          if (!cancelRequested) progressLabel.textContent = (phase === 'save' ? 'Saving ' : 'Checking ') + fmtN(done) + ' of ' + fmtN(total) + '\u2026';
         }
       });
       if (destroyed) return;
@@ -357,7 +463,12 @@ function renderPanel(host, o, tree) {
       var ok = (res.imported || res.updated || (res.unchanged && !res.rejected)) && res.saved !== false;
       if (ok && res.imported) askPersistent(); // ask the browser to keep a big import rather than evict it (a hint; it may say no)
       resultEl.style.color = ok ? C.green : (res.cancelled ? C.gold : C.red);
-      resultEl.textContent = res.cancelled ? 'Cancelled. Nothing was imported, and your earlier cards are unchanged.' : (parts.length && res.saved !== false ? parts.join(', ') + '. ' : '') + (res.warnings && res.warnings[0] ? res.warnings[0] : ((res.imported || res.updated) ? 'Find them in Flashcard mode; tags show on each card.' : ''));
+      resultEl.textContent = res.cancelled ? 'Cancelled. Nothing was imported, and your earlier cards are unchanged.' : (parts.length && res.saved !== false ? parts.join(', ') + '. ' : '') + ((!res.cancelled && res.saved === false) ? (res.warnings && res.warnings[0] ? res.warnings[0] : '') : ((res.imported || res.updated) ? 'Find them in Flashcard mode; tags show on each card.' : ''));
+      // Warning detail: first 3 shown + scrollable log, merging parse warnings and import warnings
+      var allWarnings = (o.warnings || []).concat(res.warnings || []);
+      if (allWarnings.length && !res.cancelled) {
+        renderWarnings(warningDetailEl, res.warnings || [], o.warnings || []);
+      }
     } catch (e) {
       resultEl.style.color = C.red;
       resultEl.textContent = 'Nothing was imported, and your earlier cards are unchanged. ' + (e && e.message ? e.message : String(e));

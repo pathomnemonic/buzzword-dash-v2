@@ -2,7 +2,7 @@
  * apkgclient.js — starts reading an Anki package, in a Web Worker when the browser has one, otherwise on the page.
  *
  *   var job = startApkgRead(file, { onProgress(stage, done, total), onCards(batch) });
- *   job.promise  -> resolves {warnings, notes, cards, ...} or rejects with an ApkgError (code, friendly text via friendlyApkgMessage)
+ *   job.promise  -> resolves {warnings, notes, cards, noteTypes, ...} or rejects with an ApkgError (code, friendly text via friendlyApkgMessage)
  *   job.cancel() -> stops it at once (the worker is terminated; on the page it stops before the next step)
  */
 

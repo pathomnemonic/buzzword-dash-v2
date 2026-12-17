@@ -85,19 +85,19 @@ function stripBOM(text) {
  * @param {boolean} [options.hasHeaders=false] - If true, first row is treated as headers.
  * @param {number} [options.frontColumn=0] - Column index for front field.
  * @param {number} [options.backColumn=1] - Column index for back field.
- * @returns {{ cards: Array<{front: string, back: string}>, warnings: string[] }}
+ * @returns {{ cards: Array<{front: string, back: string}>, warnings: string[], detectedShape: object|null }}
  */
 function parseDelimitedText(text, options) {
   options = options || {};
   var warnings = [];
 
   if (!text || typeof text !== 'string') {
-    return { cards: [], warnings: ['No text provided.'] };
+    return { cards: [], warnings: ['No text provided.'], detectedShape: null };
   }
 
   var maxLength = options.maxLength || MAX_DELIMITED_TEXT_LENGTH;
   if (text.length > maxLength) {
-    return { cards: [], warnings: ['Text exceeds maximum size limit of ' + Math.round(maxLength / 1024 / 1024) + ' MB.'] };
+    return { cards: [], warnings: ['Text exceeds maximum size limit of ' + Math.round(maxLength / 1024 / 1024) + ' MB.'], detectedShape: null };
   }
 
   text = stripBOM(text);
@@ -137,9 +137,10 @@ function parseDelimitedText(text, options) {
   var stripTags = directives.html === 'true' || /<(br|div|b|i|u|span|p|sub|sup|img|ul|ol|li)\b[^>]*>/i.test(text.slice(0, 20000));
   // Columns Anki adds that are not card content (1-based in the file).
   var metaCols = {};
+  var droppedColumnNames = [];
   ['guid column', 'notetype column', 'deck column', 'tags column'].forEach(function (k) {
     var n = parseInt(directives[k], 10);
-    if (n > 0) metaCols[n - 1] = true;
+    if (n > 0) { metaCols[n - 1] = true; droppedColumnNames.push(k.replace(' column', '')); }
   });
 
   // Auto-detect delimiter if not specified
@@ -158,6 +159,14 @@ function parseDelimitedText(text, options) {
       delimiter = tabCount >= commaCount ? '\t' : ',';
     }
   }
+
+  // Build detected shape info for the panel
+  var delimiterName = delimiter === '\t' ? 'tab' : (delimiter === ',' ? 'comma' : (delimiter === ';' ? 'semicolon' : delimiter));
+  var detectedShape = {
+    delimiter: delimiterName,
+    hasDirectives: hasDirective,
+    droppedColumns: droppedColumnNames
+  };
 
   var frontCol = typeof options.frontColumn === 'number' ? options.frontColumn : 0;
   var backCol = typeof options.backColumn === 'number' ? options.backColumn : 1;
@@ -184,8 +193,8 @@ function parseDelimitedText(text, options) {
   // Skip a header row when asked, or when it plainly is one ("Front,Back", "Question,Answer"...)
   var startRow = options.hasHeaders ? 1 : 0;
   if (!options.hasHeaders && rows.length > 1 && rows[0].length >= 2 &&
-      /^(front|question|prompt|term|q|clue|clues|buzzwords?)$/i.test(rows[0][0].trim()) &&
-      /^(back|answer|a|definition|response|diagnosis)$/i.test(rows[0][1].trim())) {
+    /^(front|question|prompt|term|q|clue|clues|buzzwords?)$/i.test(rows[0][0].trim()) &&
+    /^(back|answer|a|definition|response|diagnosis)$/i.test(rows[0][1].trim())) {
     startRow = 1;
   }
 
@@ -252,7 +261,7 @@ function parseDelimitedText(text, options) {
     cards = cards.slice(0, MAX_PARSED_CARDS);
   }
 
-  return { cards: cards, warnings: warnings };
+  return { cards: cards, warnings: warnings, detectedShape: detectedShape };
 }
 
 /**
@@ -369,7 +378,7 @@ function _parseCSVRows(text, delim, warnings) {
  *
  * @param {File} file - A File object (.apkg)
  * @param {{onProgress?: function(string, number, number): void, isCancelled?: function(): boolean}} [options]
- * @returns {Promise<{ cards: object[], warnings: string[] }>} on failure: no cards and one friendly sentence in warnings
+ * @returns {Promise<{ cards: object[], warnings: string[], noteTypes?: Array }>} on failure: no cards and one friendly sentence in warnings
  */
 async function parseApkg(file, options) {
   options = options || {};
@@ -384,7 +393,7 @@ async function parseApkg(file, options) {
       onProgress: options.onProgress,
       isCancelled: options.isCancelled
     });
-    return { cards: stats.stub ? [] : cards, warnings: stats.warnings };
+    return { cards: stats.stub ? [] : cards, warnings: stats.warnings, noteTypes: stats.noteTypes || [] };
   } catch (e) {
     return { cards: [], warnings: [friendlyApkgMessage(e)] };
   }
@@ -413,7 +422,6 @@ function cardInput(card) {
     enabledModes: ['flashcard']
   };
 }
-
 
 /**
  * Import raw front/back cards as flashcard-only custom cards.
@@ -735,6 +743,101 @@ function _el(tag, opts) {
   return el;
 }
 
+// ===== ERROR LOG ASSEMBLY =====
+
+/**
+ * Assemble a plain text error log for the Copy error log button.
+ * @param {object} o
+ * @param {string} [o.fileName]
+ * @param {string} [o.stage]
+ * @param {string} [o.friendlyMessage]
+ * @param {string} [o.errorCode]
+ * @param {string} [o.errorMessage]
+ * @param {string[]} [o.warnings]
+ * @returns {string}
+ */
+function assembleErrorLog(o) {
+  var lines = ['PathoMnemonic Dx Dash: import error log'];
+  if (o.fileName) lines.push('File: ' + o.fileName);
+  if (o.stage) lines.push('Stage: ' + o.stage);
+  if (o.friendlyMessage) lines.push('Message: ' + o.friendlyMessage);
+  if (o.errorCode) lines.push('Error code: ' + o.errorCode);
+  if (o.errorMessage && o.errorMessage !== o.friendlyMessage) lines.push('Error detail: ' + o.errorMessage);
+  if (o.warnings && o.warnings.length) {
+    lines.push('');
+    lines.push('Warnings (' + o.warnings.length + '):');
+    o.warnings.forEach(function (w, i) { lines.push((i + 1) + '. ' + w); });
+  }
+  return lines.join('\n');
+}
+
+/**
+ * Render warning detail: first 3 shown inline, all in a scrollable log.
+ * @param {HTMLElement} parent
+ * @param {string[]} warnings
+ * @param {string} [color]
+ */
+function renderWarningDetail(parent, warnings, color) {
+  if (!warnings || !warnings.length) return;
+  var col = color || 'var(--accent-gold, #ffd54f)';
+  // Show first 3 inline
+  var shown = Math.min(warnings.length, 3);
+  for (var i = 0; i < shown; i++) {
+    parent.appendChild(_el('div', { text: warnings[i], style: { fontSize: '11px', color: col, lineHeight: '1.5' } }));
+  }
+  // All in a scrollable log
+  if (warnings.length > 1) {
+    var log = _el('div', {
+      className: 'anki-warning-log',
+      style: {
+        maxHeight: '120px', overflowY: 'auto', fontSize: '11px', color: col,
+        border: '1px solid rgba(187,102,255,.2)', borderRadius: '6px', padding: '6px',
+        marginTop: '4px', lineHeight: '1.5', whiteSpace: 'pre-wrap'
+      }
+    });
+    log.setAttribute('aria-label', 'All warnings');
+    log.textContent = warnings.join('\n');
+    parent.appendChild(log);
+  }
+}
+
+/**
+ * Render the Copy error log button with fallback.
+ * @param {HTMLElement} parent
+ * @param {object} logData - passed to assembleErrorLog
+ * @param {HTMLElement} statusEl - the status element to show fallback text in
+ * @param {HTMLElement} [aiArea] - the textarea to use as fallback if clipboard refuses
+ */
+function renderCopyErrorLogButton(parent, logData, statusEl, aiArea) {
+  var btn = _el('button', {
+    className: 'btn btn-outline btn-sm',
+    text: 'Copy error log',
+    type: 'button',
+    style: { marginTop: '6px' },
+    dataset: { role: 'copy-error-log' }
+  });
+  btn.addEventListener('click', async function () {
+    var logText = assembleErrorLog(logData);
+    var ok = await copyText(logText);
+    if (ok) {
+      statusEl.textContent = 'Error log copied.';
+      statusEl.style.color = 'var(--accent-green, #44ff88)';
+    } else {
+      // Fallback: put text where the user can select it
+      if (aiArea) {
+        aiArea.value = logText;
+        aiArea.select();
+        statusEl.textContent = 'Could not copy automatically. The error log is in the box below: select all and copy.';
+        statusEl.style.color = 'var(--accent-red, #ff4466)';
+      } else {
+        statusEl.textContent = 'Could not copy the error log to the clipboard.';
+        statusEl.style.color = 'var(--accent-red, #ff4466)';
+      }
+    }
+  });
+  parent.appendChild(btn);
+}
+
 // ===== MOUNT / UNMOUNT (Section 21.1, Settings extension) =====
 
 /**
@@ -912,7 +1015,7 @@ function _renderUI() {
   section.appendChild(copyPromptBtn);
   section.appendChild(_el('p', { text: '2. Paste it into ChatGPT, Claude or Gemini, then paste your cards below it and send. 3. Copy the reply and paste it here:', style: Object.assign({}, muted, { margin: '6px 0' }) }));
 
-  var aiArea = _el('textarea', { rows: 5, placeholder: 'Paste the AI’s reply here (the JSON).', style: fieldStyle });
+  var aiArea = _el('textarea', { rows: 5, placeholder: 'Paste the AI\'s reply here (the JSON).', style: fieldStyle });
   aiArea.setAttribute('aria-label', 'Paste the AI reply');
   section.appendChild(aiArea);
   var aiImportBtn = _el('button', { className: 'btn btn-primary btn-block', text: '4. Import quiz cards', style: { marginTop: '6px' } });
@@ -927,6 +1030,10 @@ function _renderUI() {
   statusEl.setAttribute('aria-live', 'polite');
   section.appendChild(statusEl);
 
+  // Container for the Copy error log button (shown on file read failure)
+  var errorLogHost = _el('div', { className: 'anki-error-log-host', style: { textAlign: 'center' } });
+  section.appendChild(errorLogHost);
+
   _containerEl.appendChild(section);
 
   // ===== EVENT BINDING =====
@@ -934,6 +1041,8 @@ function _renderUI() {
   function setStatus(msg, color) {
     statusEl.textContent = msg;
     statusEl.style.color = color || 'var(--text-secondary, #aaa)';
+    // Clear any previous error log button
+    while (errorLogHost.firstChild) errorLogHost.removeChild(errorLogHost.firstChild);
   }
   var RED = 'var(--accent-red, #ff4466)';
   var GREEN = 'var(--accent-green, #44ff88)';
@@ -942,8 +1051,9 @@ function _renderUI() {
     while (previewEl.firstChild) previewEl.removeChild(previewEl.firstChild);
     if (!result || !result.cards || !result.cards.length) return;
     previewEl.appendChild(_el('div', { text: 'Found ' + result.cards.length + ' card' + (result.cards.length === 1 ? '' : 's') + '. First few:', style: { fontWeight: '600' } }));
-    result.cards.slice(0, 3).forEach(function (c) {
-      previewEl.appendChild(_el('div', { text: '• ' + c.front.slice(0, 70) + '  →  ' + c.back.slice(0, 50), style: { color: 'var(--text-secondary, #aaa)' } }));
+    // Show up to 5 cards (raised from 3 to match the file panel)
+    result.cards.slice(0, 5).forEach(function (c) {
+      previewEl.appendChild(_el('div', { text: '\u2022 ' + c.front.slice(0, 70) + '  \u2192  ' + c.back.slice(0, 50), style: { color: 'var(--text-secondary, #aaa)' } }));
     });
     if (result.warnings && result.warnings.length) {
       previewEl.appendChild(_el('div', { text: result.warnings.length + ' line' + (result.warnings.length === 1 ? ' was' : 's were') + ' skipped: ' + result.warnings[0], style: { color: 'var(--accent-gold, #ffd54f)' } }));
@@ -967,7 +1077,7 @@ function _renderUI() {
       return await readApkgFile(file);
     }
     if (file.size > MAX_DELIMITED_FILE_BYTES) return { cards: [], warnings: ['That text file is ' + Math.round(file.size / 1048576) + ' MB, more than the ' + Math.round(MAX_DELIMITED_FILE_BYTES / 1048576) + ' MB this app reads as text. Export the deck as an .apkg instead, or a smaller part of it.'] };
-    setStatus('Reading ' + file.name + '…');
+    setStatus('Reading ' + file.name + '\u2026');
     await new Promise(function (r) { setTimeout(r, 0); }); // let the message paint before the (synchronous) parse
     return parseDelimitedText(await file.text(), { maxLength: MAX_DELIMITED_FILE_BYTES });
   }
@@ -1027,10 +1137,10 @@ function _renderUI() {
     var pct = total ? Math.min(100, Math.round(done / total * 100)) : 0;
     var mb = function (b) { return (b / 1048576).toFixed(b < 10485760 ? 1 : 0) + ' MB'; };
     var text;
-    if (stage === 'open') text = 'Opening the deck…';
+    if (stage === 'open') text = 'Opening the deck\u2026';
     else if (stage === 'unpack') { text = 'Unpacking the notes (' + mb(done) + ' of ' + mb(total) + '). The pictures and sounds are skipped.'; readBar.value = Math.round(pct * 0.3); }
-    else if (stage === 'sql') text = 'Opening the notes…';
-    else { text = 'Reading notes: ' + done.toLocaleString('en-US') + ' of ' + total.toLocaleString('en-US') + '…'; readBar.value = 30 + Math.round(pct * 0.7); }
+    else if (stage === 'sql') text = 'Opening the notes\u2026';
+    else { text = 'Reading notes: ' + done.toLocaleString('en-US') + ' of ' + total.toLocaleString('en-US') + '\u2026'; readBar.value = 30 + Math.round(pct * 0.7); }
     readLabel.textContent = text;
   }
 
@@ -1038,7 +1148,7 @@ function _renderUI() {
   async function readApkgFile(file) {
     var cards = [];
     readBar.value = 0;
-    readLabel.textContent = 'Opening the deck…';
+    readLabel.textContent = 'Opening the deck\u2026';
     readBox.style.display = '';
     var job = startApkgRead(file, {
       onCards: function (batch) { for (var i = 0; i < batch.length; i++) cards.push(batch[i]); },
@@ -1048,9 +1158,9 @@ function _renderUI() {
     readCancel.onclick = function () { job.cancel(); };
     try {
       var stats = await job.promise;
-      return { cards: stats.stub ? [] : cards, warnings: stats.warnings || [] };
+      return { cards: stats.stub ? [] : cards, warnings: stats.warnings || [], noteTypes: stats.noteTypes || [] };
     } catch (e) {
-      return { cards: [], warnings: [friendlyApkgMessage(e)], cancelled: !!(e && e.code === 'cancelled') };
+      return { cards: [], warnings: [friendlyApkgMessage(e)], cancelled: !!(e && e.code === 'cancelled'), errorCode: (e && e.code) || '', errorMessage: (e && e.message) || '' };
     } finally {
       if (_readJob === job) _readJob = null;
       readBox.style.display = 'none';
@@ -1063,11 +1173,29 @@ function _renderUI() {
     try {
       var result = await parseFileInput(file);
       if (!_mounted) return;
-      if (!result.cards.length) { setStatus(result.warnings[0] || 'No cards found in that file.', result.cancelled ? 'var(--accent-gold, #ffd54f)' : RED); return; }
+      if (!result.cards.length) {
+        var friendlyMsg = result.warnings[0] || 'No cards found in that file.';
+        var isCancelled = result.cancelled;
+        setStatus(friendlyMsg, isCancelled ? 'var(--accent-gold, #ffd54f)' : RED);
+        // Show Copy error log button for file read failures (not cancellations)
+        if (!isCancelled) {
+          renderCopyErrorLogButton(errorLogHost, {
+            fileName: file.name,
+            stage: 'reading the file',
+            friendlyMessage: friendlyMsg,
+            errorCode: result.errorCode || '',
+            errorMessage: result.errorMessage || '',
+            warnings: result.warnings || []
+          }, statusEl, aiArea);
+        }
+        return;
+      }
       setStatus('');
       var panelStore = storeInfo();
       panel = renderFilterPanel(filterHost, {
         records: result.cards, warnings: result.warnings, title: file.name, store: panelStore,
+        noteTypes: result.noteTypes || [],
+        detectedShape: result.detectedShape || null,
         onImport: async function (picked, o) {
           var res = await importSelected(picked, { kind: 'filtered', onProgress: o.onProgress, isCancelled: o.isCancelled });
           // The panel keeps the store snapshot it was created with. Refresh it in place, so a
@@ -1086,6 +1214,14 @@ function _renderUI() {
       if (filterHost.scrollIntoView) filterHost.scrollIntoView({ block: 'nearest' });
     } catch (e) {
       setStatus('Could not read that file: ' + (e.message || String(e)), RED);
+      renderCopyErrorLogButton(errorLogHost, {
+        fileName: file.name,
+        stage: 'reading the file',
+        friendlyMessage: 'Could not read that file: ' + (e.message || String(e)),
+        errorCode: '',
+        errorMessage: (e && e.message) || String(e),
+        warnings: []
+      }, statusEl, aiArea);
       if (_dependencies && _dependencies.reportError) _dependencies.reportError(e, { system: 'ankiimport', operation: 'parseFile' });
     }
   }
@@ -1108,7 +1244,7 @@ function _renderUI() {
 
   rawImportBtn.addEventListener('click', async function () {
     try {
-      setStatus('Importing…');
+      setStatus('Importing\u2026');
       var cardResult = await getCards();
       if (!cardResult.cards || cardResult.cards.length === 0) {
         setStatus(cardResult.warnings.length > 0 ? cardResult.warnings[0] : 'No cards found.', RED);
@@ -1120,13 +1256,24 @@ function _renderUI() {
         // Nothing was imported (for example the Pro gate refused): say that, not a
         // completed import of zero cards that sends the player to debug their file.
         setStatus(result.warnings[0] || 'That import could not be saved.', RED);
+        // Show Copy error log for save failures
+        if (result.warnings.length) {
+          renderCopyErrorLogButton(errorLogHost, {
+            stage: 'saving cards',
+            friendlyMessage: result.warnings[0] || '',
+            warnings: result.warnings
+          }, statusEl, aiArea);
+        }
       } else {
-        setStatus(
+        var statusText =
           'Imported ' + result.imported + ' flashcard' + (result.imported === 1 ? '' : 's') + '.' +
           (result.updated ? ' ' + result.updated + ' refreshed.' : '') +
-          (result.rejected > 0 ? ' ' + result.rejected + ' skipped.' : '') + ' Find them in Flashcard mode.',
-          result.imported + result.updated > 0 ? GREEN : RED
-        );
+          (result.rejected > 0 ? ' ' + result.rejected + ' skipped.' : '') + ' Find them in Flashcard mode.';
+        setStatus(statusText, result.imported + result.updated > 0 ? GREEN : RED);
+        // Show warning detail for the paste route
+        if (result.warnings && result.warnings.length) {
+          renderWarningDetail(errorLogHost, result.warnings);
+        }
       }
       rawImportBtn.disabled = false;
       _parsedCards = null;
@@ -1196,6 +1343,7 @@ export var ankiImport = {
   parseCloze: parseCloze,
   hashKey: hashKey,
   convertWithBackend: convertWithBackend,
+  assembleErrorLog: assembleErrorLog,
   mount: mount,
   unmount: unmount
 };
