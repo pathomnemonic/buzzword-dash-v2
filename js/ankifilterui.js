@@ -9,6 +9,7 @@
  */
 
 import { askPersistent } from './cardstore.js';
+import { copyText } from './platform.js';
 import {
   buildTagTree, buildTagTreeAsync, searchTree, createSelection, setIds, selectAll, eligibleMask, stateOf, chosenIds,
   presetsFor, applyPresets, estimateBytes, UNTAGGED
@@ -42,6 +43,24 @@ function h(tag, o) {
 
 function fmtN(n) { return Number(n).toLocaleString('en-US'); }
 function fmtMB(bytes) { return (bytes / (1024 * 1024)).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0) + ' MB'; }
+
+/**
+ * Assemble a plain text error log for the Copy error log button (panel route).
+ * @param {object} o
+ * @returns {string}
+ */
+function assemblePanelErrorLog(o) {
+  var lines = ['PathoMnemonic Dx Dash: import error log'];
+  if (o.fileName) lines.push('File: ' + o.fileName);
+  if (o.stage) lines.push('Stage: ' + o.stage);
+  if (o.friendlyMessage) lines.push('Message: ' + o.friendlyMessage);
+  if (o.warnings && o.warnings.length) {
+    lines.push('');
+    lines.push('Warnings (' + o.warnings.length + '):');
+    o.warnings.forEach(function (w, i) { lines.push((i + 1) + '. ' + w); });
+  }
+  return lines.join('\n');
+}
 
 /**
  * Render the detected fields section.
@@ -134,6 +153,38 @@ function renderWarnings(parent, warnings, parseWarnings) {
     log.textContent = all.join('\n');
     parent.appendChild(log);
   }
+}
+
+/**
+ * Render a Copy error log button into the given parent.
+ * @param {HTMLElement} parent
+ * @param {object} logData - passed to assemblePanelErrorLog
+ * @param {HTMLElement} resultEl - for status feedback
+ */
+function renderPanelCopyErrorLogButton(parent, logData, resultEl) {
+  var btn = h('button', { type: 'button', className: 'btn btn-outline btn-sm', text: 'Copy error log', style: { marginTop: '6px' }, attrs: { 'data-role': 'copy-error-log' } });
+  btn.addEventListener('click', async function () {
+    var logText = assemblePanelErrorLog(logData);
+    var ok = await copyText(logText);
+    if (ok) {
+      resultEl.textContent = 'Error log copied.';
+      resultEl.style.color = C.green;
+    } else {
+      // Fallback: put the text into the scrollable log so the user can select it
+      var fallback = parent.querySelector('.anki-warning-log');
+      if (fallback) {
+        fallback.textContent = logText;
+        fallback.scrollTop = 0;
+        try { var range = document.createRange(); range.selectNodeContents(fallback); var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range); } catch (e) { /* best effort */ }
+        resultEl.textContent = 'Could not copy automatically. The error log is in the box above: select all and copy.';
+        resultEl.style.color = C.red;
+      } else {
+        resultEl.textContent = 'Could not copy the error log to the clipboard.';
+        resultEl.style.color = C.red;
+      }
+    }
+  });
+  parent.appendChild(btn);
 }
 
 /**
@@ -468,6 +519,15 @@ function renderPanel(host, o, tree) {
       var allWarnings = (o.warnings || []).concat(res.warnings || []);
       if (allWarnings.length && !res.cancelled) {
         renderWarnings(warningDetailEl, res.warnings || [], o.warnings || []);
+      }
+      // Copy error log button when the save failed
+      if (!res.cancelled && res.saved === false) {
+        renderPanelCopyErrorLogButton(warningDetailEl, {
+          fileName: o.title || '',
+          stage: 'saving cards',
+          friendlyMessage: (res.warnings && res.warnings[0]) || 'The import could not be saved.',
+          warnings: allWarnings
+        }, resultEl);
       }
     } catch (e) {
       resultEl.style.color = C.red;
