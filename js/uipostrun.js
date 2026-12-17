@@ -248,6 +248,8 @@ export var postRunMethods = {
     // (the calendar's day accuracy is kept by storage.addStudiedToday from the whole day's answers)
 
     this.updateRushVignette(0);
+    // Reschedule the FSRS review nudge now that card stats have been updated
+    try { document.dispatchEvent(new CustomEvent('dx:reminders-changed')); } catch (e) { /* never break the summary */ }
   },
 
   /** One card of the review: what was asked, what the player chose, the right answer, and why. */

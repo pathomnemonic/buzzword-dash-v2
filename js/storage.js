@@ -131,9 +131,9 @@ var DEFAULTS = {
     colorblindMode: false,
     glowEffects: false,
     ambientParticles: false,  // the soft glowing specks floating across the track (off unless switched on)
-    reminders: false,
+    reminders: true,
     studyDigest: false,
-    reminderHour: 19,
+    reminderHour: 8,
     tipPromptOff: false,
     keyBindings: {},        // keys the player has changed on a computer (see keybindings.js); empty means all defaults
     dashControl: 'auto',    // how to dash: 'auto' (button on phones, double-tap on computers), 'double', 'button' or 'off'

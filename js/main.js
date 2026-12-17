@@ -62,6 +62,9 @@ import { FEATURES } from './features.js';
 import { watchBattery } from './battery.js';
 import { appPublicUrl } from './publicurl.js';
 import { syncNativeReminder } from './reminders.js';
+import { syncReviewNudge, cancelReviewNudge, NUDGE_NOTIFICATION_ID } from './nudgescheduler.js';
+import { onLocalNotificationTap } from './pushshare/localnotifications.js';
+import { liveCards } from './statsview.js';
 import { renderInboxSection } from './pushshareui.js';
 import { syncStudyDigest } from './pushshare.js';
 import { watchConnection } from './offline.js';
@@ -2441,6 +2444,32 @@ function init() {
   setInterval(checkStudyReminder, 60000);
   document.addEventListener('dx:reminders-changed', checkStudyReminder);
   setTimeout(checkStudyReminder, 3000);
+  // Wire notification tap routing: when the player taps a local notification, open the right screen
+  if (isNative()) {
+    import('./pushshare/localnotifications.js').then(function (ln) {
+      ln.onLocalNotificationTap(function (data) {
+        if (!data) return;
+        if (data.route === '/review' || data.route === '/study') {
+          try {
+            var dueIds = [];
+            var cs = storage.get('cardStats') || {};
+            var now = Date.now();
+            Object.keys(cs).forEach(function (id) {
+              var s = cs[id];
+              if (s && s.seen && typeof s.due === 'number' && s.due <= now) dueIds.push(id);
+            });
+            if (dueIds.length > 0) {
+              ui.startFlashcardSession(null, dueIds.slice(0, 40), Math.min(40, dueIds.length));
+            } else {
+              ui.startFlashcardSession();
+            }
+          } catch (e) {
+            ui.show('screenFlashcard');
+          }
+        }
+      });
+    }).catch(function () { /* tap routing is optional */ });
+  }
 
   // Start home character animation
   if (homeCharacter) homeCharacter.startAnimation();
@@ -2452,18 +2481,46 @@ function init() {
 }
 
 function checkStudyReminder() {
+  // The FSRS review nudge: schedule for the exact moment the next cards become due
+  try {
+    var nudgeCardIds = null;
+    try {
+      var lc = liveCards();
+      nudgeCardIds = lc.map(function (c) { return c.id; });
+    } catch (e) { /* liveCards not available */ }
+    var nudgeStats = null;
+    try { nudgeStats = storage.get('cardStats') || {}; } catch (e) { /* storage not loaded */ }
+    var nudgeEnabled = !!storage.get('reminders');
+    if (nudgeCardIds && nudgeStats) {
+      syncReviewNudge({ enabled: nudgeEnabled, cardStats: nudgeStats, cardIds: nudgeCardIds });
+    }
+  } catch (e) { /* the nudge must never break the reminder loop */ }
+
   // The study digest rides the same check: one local reminder a day, only when review is due.
-  syncStudyDigest({ enabled: !!storage.get('studyDigest'), hour: storage.get('reminderHour') || 19, dueCount: storage.getDueCount() });
+  syncStudyDigest({ enabled: !!storage.get('studyDigest'), hour: storage.get('reminderHour') || 8, dueCount: storage.getDueCount() });
+
   // Inside the app the phone itself holds the next reminder (it also arrives when the app is closed)
   if (isNative()) {
     var buddy = currentPal();
-    syncNativeReminder({ enabled: !!storage.get('reminders'), hour: storage.get('reminderHour') || 19, goalMetToday: storage.getStudiedToday() >= (storage.get('dailyGoal') || 20), body: buddy ? palReminder(buddy, storage.getStreakStatus().streak) : undefined });
+    syncNativeReminder({ enabled: !!storage.get('reminders'), hour: storage.get('reminderHour') || 8, goalMetToday: storage.getStudiedToday() >= (storage.get('dailyGoal') || 20), body: buddy ? palReminder(buddy, storage.getStreakStatus().streak) : undefined });
+
+    // When reminders are OFF, cancel ALL review notifications (acceptance check 2)
+    if (!storage.get('reminders')) {
+      cancelReviewNudge();
+      // The daily reminder and digest cancel themselves in their own sync calls above;
+      // belt-and-suspenders: also cancel the digest id here so a single toggle clears everything
+      import('./pushshare/localnotifications.js').then(function (ln) {
+        ln.cancelLocal([4102]).catch(function () {});
+      }).catch(function () {});
+    }
     return;
   }
+
+  // When reminders are OFF on web, nothing to schedule
   if (!storage.get('reminders') || !('Notification' in window) || Notification.permission !== 'granted') return;
   var today = storage.getTodayKey();
   if (storage.get('lastReminderDate') === today) return;
-  if (new Date().getHours() < (storage.get('reminderHour') || 19)) return;
+  if (new Date().getHours() < (storage.get('reminderHour') || 8)) return;
   if (storage.getStudiedToday() >= (storage.get('dailyGoal') || 20)) return;
   storage.set('lastReminderDate', today);
   var remaining = (storage.get('dailyGoal') || 20) - storage.getStudiedToday();

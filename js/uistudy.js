@@ -257,6 +257,8 @@ export var studyMethods = {
     homeBtn.style.marginTop = '6px';
     homeBtn.addEventListener('click', function () { self._endFlashcardSession(); self.show('screenHome'); });
     container.appendChild(homeBtn);
+    // Reschedule the FSRS review nudge now that card stats have been updated
+    try { document.dispatchEvent(new CustomEvent('dx:reminders-changed')); } catch (e) { /* never break the summary */ }
   },
 
   /** "What do you want to study?" for flashcards and hands-free audio: pick the cards, then the way. */
