@@ -88,6 +88,37 @@ export function subjectHealth(cards, cardStats, now) {
 }
 
 /**
+ * The subjects with the lowest FSRS retention, for the "Review weak topics" shortcut.
+ *
+ * Reuses subjectHealth rather than duplicating its rules. A subject whose state is
+ * 'nodata' (fewer than 2 seen cards) has no retention estimate and is never picked.
+ * Returns up to `count` subjects, lowest avgR first. Ties are broken by subject name
+ * (ascending) so tests are deterministic.
+ *
+ * @param {object[]} cards the live card set
+ * @param {Object<string, object>} cardStats
+ * @param {number} now
+ * @param {number} [count] how many to return (default 3)
+ * @returns {string[]} subject names, lowest retention first
+ */
+export function weakTopics(cards, cardStats, now, count) {
+  var n = (typeof count === 'number' && count > 0) ? count : 3;
+  var health;
+  try {
+    health = subjectHealth(cards, cardStats, now);
+  } catch (e) {
+    return [];
+  }
+  if (!health || !health.length) return [];
+  var eligible = health.filter(function (h) { return h.state !== 'nodata'; });
+  eligible.sort(function (a, b) {
+    if (a.avgR !== b.avgR) return a.avgR - b.avgR;
+    return a.subject < b.subject ? -1 : a.subject > b.subject ? 1 : 0;
+  });
+  return eligible.slice(0, n).map(function (h) { return h.subject; });
+}
+
+/**
  * Totals for the live card set.
  * @param {object[]} cards
  * @param {Object<string, object>} cardStats

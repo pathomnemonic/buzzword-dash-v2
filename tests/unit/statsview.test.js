@@ -140,3 +140,73 @@ describe('plan buttons and imported flashcards', () => {
     expect(c.querySelector('#perf-subjects').textContent).toMatch(/accuracy after 10/);
   });
 });
+
+describe('Priority 6: Study this topic button', () => {
+  beforeEach(() => { localStorage.clear(); storage.data = null; storage.load(); });
+
+  it('each Topic health cell with retention data has a "Study this topic" button that launches a session for that subject', () => {
+    seed();
+    const u = ui();
+    const c = mount(u);
+    // Open the Topic health section
+    c.querySelector('#perf-health').open = true;
+    c.querySelector('#perf-health').dispatchEvent(new Event('toggle'));
+    // Find all "Study this topic" buttons
+    const studyBtns = [...c.querySelectorAll('[data-testid^="study-topic-"]')];
+    expect(studyBtns.length).toBeGreaterThan(0);
+    // Click the first one and check startFlashcardSession was called with exactly that subject
+    const firstBtn = studyBtns[0];
+    const subject = firstBtn.getAttribute('data-testid').replace('study-topic-', '');
+    firstBtn.click();
+    expect(u.startFlashcardSession).toHaveBeenCalledTimes(1);
+    expect(u.startFlashcardSession).toHaveBeenCalledWith([subject]);
+  });
+
+  it('nodata cells do not have a "Study this topic" button', () => {
+    // Only seed one card per subject so all subjects are nodata
+    const now = Date.now();
+    const seenSubj = new Set();
+    CARDS.forEach((c) => {
+      if (seenSubj.has(c.subj)) return;
+      seenSubj.add(c.subj);
+      storage.data.cards.cardStats[c.id] = { seen: 1, correct: 1, wrong: 0, lastSeen: now - DAY, stability: 8, difficulty: 5, lastReview: now - DAY, due: now + 5 * DAY, interval: 8 };
+    });
+    const u = ui();
+    const c = mount(u);
+    c.querySelector('#perf-health').open = true;
+    c.querySelector('#perf-health').dispatchEvent(new Event('toggle'));
+    const studyBtns = [...c.querySelectorAll('[data-testid^="study-topic-"]')];
+    expect(studyBtns.length).toBe(0);
+  });
+});
+
+describe('Priority 6: Review weak topics button', () => {
+  beforeEach(() => { localStorage.clear(); storage.data = null; storage.load(); });
+
+  it('shows "Review weak topics" when subjects have retention data, and launches a combined session with the weakest subjects', () => {
+    seed();
+    const u = ui();
+    const c = mount(u);
+    c.querySelector('#perf-health').open = true;
+    c.querySelector('#perf-health').dispatchEvent(new Event('toggle'));
+    const weakBtn = c.querySelector('[data-testid="review-weak-topics"]');
+    expect(weakBtn).not.toBeNull();
+    expect(weakBtn.textContent).toContain('Review weak topics');
+    weakBtn.click();
+    expect(u.startFlashcardSession).toHaveBeenCalledTimes(1);
+    const subjects = u.startFlashcardSession.mock.calls[0][0];
+    expect(Array.isArray(subjects)).toBe(true);
+    expect(subjects.length).toBeGreaterThan(0);
+    expect(subjects.length).toBeLessThanOrEqual(3);
+  });
+
+  it('does not show "Review weak topics" when no subjects have retention data', () => {
+    // No seeding: no card stats at all
+    const u = ui();
+    const c = mount(u);
+    c.querySelector('#perf-health').open = true;
+    c.querySelector('#perf-health').dispatchEvent(new Event('toggle'));
+    const weakBtn = c.querySelector('[data-testid="review-weak-topics"]');
+    expect(weakBtn).toBeNull();
+  });
+});

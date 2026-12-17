@@ -18,7 +18,7 @@ import { CARDS, SUBJECTS } from './cardhub.js';
 import { customCards } from './customcards.js';
 import { buildStudyPlan, MIN_ANSWERS_FOR_STATS } from './studyplan.js';
 import { masteryLevel, examPace } from './readiness.js';
-import { dailyAccuracyTrend, trendDayLabel, subjectHealth, cardTotals } from './studystats.js';
+import { dailyAccuracyTrend, trendDayLabel, subjectHealth, cardTotals, weakTopics } from './studystats.js';
 
 var _open = {};            // which sections are open (kept while the app is running)
 var _scrollTo = null;
@@ -406,7 +406,7 @@ export function renderPerformance(container, ui) {
     body.appendChild(btn30);
   }));
 
-  // ---------- Topic health (heat map + totals) ----------
+  // ---------- Topic health (heat map + totals + Priority 6 controls) ----------
   var healthData = subjectHealth(cards, stats, Date.now());
   var healthSummary = healthData.filter(function (h) { return h.state !== 'nodata'; });
   var healthHint = healthSummary.length ? healthSummary.filter(function (h) { return h.state === 'overdue'; }).length + ' overdue' : '';
@@ -425,6 +425,23 @@ export function renderPerformance(container, ui) {
     body.appendChild(totalsRow);
 
     if (!healthData.length) { body.appendChild(el('p', 'perf-empty', 'No subjects with enough data yet.')); return; }
+
+    // --- Priority 6: "Review weak topics" button ---
+    var weak3 = [];
+    try { weak3 = weakTopics(cards, stats, Date.now(), 3); } catch (e) { /* degrade silently */ }
+    if (weak3.length > 0) {
+      var weakBtn = createElement('button', {
+        className: 'btn btn-outline btn-sm',
+        text: '🔴 Review weak topics',
+        attributes: { type: 'button', 'data-testid': 'review-weak-topics' }
+      });
+      weakBtn.style.cssText = 'margin-bottom:10px';
+      weakBtn.addEventListener('click', function () {
+        ui.startFlashcardSession(weak3);
+      });
+      body.appendChild(weakBtn);
+    }
+
     var grid = el('div', 'perf-health-grid');
     grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px';
     healthData.forEach(function (h) {
@@ -445,6 +462,23 @@ export function renderPerformance(container, ui) {
       }
       cell.appendChild(el('div', '', h.seenCount + ' of ' + h.totalCards + ' seen'));
       cell.lastChild.style.cssText = 'font-size:9px;color:var(--text-muted)';
+
+      // --- Priority 6: "Study this topic" button on each cell with retention data ---
+      if (h.state !== 'nodata') {
+        var studyBtn = createElement('button', {
+          className: 'btn btn-outline btn-sm',
+          text: 'Study this topic',
+          attributes: { type: 'button', 'data-testid': 'study-topic-' + h.subject }
+        });
+        studyBtn.style.cssText = 'margin-top:6px;font-size:10px;width:100%';
+        (function (subject) {
+          studyBtn.addEventListener('click', function () {
+            ui.startFlashcardSession([subject]);
+          });
+        })(h.subject);
+        cell.appendChild(studyBtn);
+      }
+
       grid.appendChild(cell);
     });
     body.appendChild(grid);

@@ -3,7 +3,7 @@
 // Pure calculations for the accuracy trend and topic health map (js/studystats.js).
 
 import { describe, it, expect } from 'vitest';
-import { dailyAccuracyTrend, subjectHealth, cardTotals, sessionRetention } from '../../js/studystats.js';
+import { dailyAccuracyTrend, subjectHealth, cardTotals, sessionRetention, weakTopics } from '../../js/studystats.js';
 
 var DAY = 86400000;
 
@@ -123,5 +123,108 @@ describe('sessionRetention', function () {
     var stats = { a: { seen: 3, stability: 10, lastReview: now - DAY, due: now + 5 * DAY } };
     var ret = sessionRetention(runCards, stats, now);
     expect(ret.length).toBe(1);
+  });
+});
+
+describe('weakTopics', function () {
+  var now = Date.now();
+
+  it('returns subjects with real retention data, lowest avgR first', function () {
+    // Three subjects: A is overdue (low retention), B is due, C is strong
+    var cards = [
+      { id: 'a1', subj: 'Alpha' }, { id: 'a2', subj: 'Alpha' },
+      { id: 'b1', subj: 'Beta' }, { id: 'b2', subj: 'Beta' },
+      { id: 'c1', subj: 'Gamma' }, { id: 'c2', subj: 'Gamma' }
+    ];
+    var stats = {
+      a1: { seen: 3, correct: 2, wrong: 1, stability: 1, lastReview: now - 60 * DAY, due: now - 50 * DAY },
+      a2: { seen: 3, correct: 2, wrong: 1, stability: 1, lastReview: now - 60 * DAY, due: now - 50 * DAY },
+      b1: { seen: 3, correct: 3, wrong: 0, stability: 5, lastReview: now - 3 * DAY, due: now + DAY },
+      b2: { seen: 3, correct: 3, wrong: 0, stability: 5, lastReview: now - 3 * DAY, due: now + DAY },
+      c1: { seen: 3, correct: 3, wrong: 0, stability: 30, lastReview: now - DAY, due: now + 20 * DAY },
+      c2: { seen: 3, correct: 3, wrong: 0, stability: 30, lastReview: now - DAY, due: now + 20 * DAY }
+    };
+    var result = weakTopics(cards, stats, now, 3);
+    expect(result).toHaveLength(3);
+    // Alpha has the lowest retention (stability 1, reviewed 60 days ago)
+    expect(result[0]).toBe('Alpha');
+    // All three subjects are returned
+    expect(result).toContain('Beta');
+    expect(result).toContain('Gamma');
+  });
+
+  it('never includes nodata subjects (fewer than 2 seen cards)', function () {
+    var cards = [
+      { id: 'a1', subj: 'Has Data' }, { id: 'a2', subj: 'Has Data' },
+      { id: 'b1', subj: 'No Data' }
+    ];
+    var stats = {
+      a1: { seen: 3, correct: 3, wrong: 0, stability: 10, lastReview: now - DAY, due: now + 5 * DAY },
+      a2: { seen: 3, correct: 3, wrong: 0, stability: 10, lastReview: now - DAY, due: now + 5 * DAY },
+      b1: { seen: 1, correct: 1, wrong: 0, stability: 5, lastReview: now - DAY, due: now + DAY }
+    };
+    var result = weakTopics(cards, stats, now, 3);
+    expect(result).toEqual(['Has Data']);
+  });
+
+  it('returns an empty array when no subjects have retention data', function () {
+    var cards = [{ id: 'a1', subj: 'Solo' }];
+    var stats = {
+      a1: { seen: 1, correct: 1, wrong: 0, stability: 5, lastReview: now - DAY, due: now + DAY }
+    };
+    var result = weakTopics(cards, stats, now, 3);
+    expect(result).toEqual([]);
+  });
+
+  it('returns fewer than count when fewer subjects qualify', function () {
+    var cards = [
+      { id: 'a1', subj: 'Only' }, { id: 'a2', subj: 'Only' }
+    ];
+    var stats = {
+      a1: { seen: 3, correct: 3, wrong: 0, stability: 10, lastReview: now - DAY, due: now + 5 * DAY },
+      a2: { seen: 3, correct: 3, wrong: 0, stability: 10, lastReview: now - DAY, due: now + 5 * DAY }
+    };
+    var result = weakTopics(cards, stats, now, 3);
+    expect(result).toEqual(['Only']);
+  });
+
+  it('defaults to 3 when count is omitted', function () {
+    var cards = [];
+    var stats = {};
+    // Build 5 subjects with 2 seen cards each
+    ['A', 'B', 'C', 'D', 'E'].forEach(function (name, i) {
+      var id1 = name + '1';
+      var id2 = name + '2';
+      cards.push({ id: id1, subj: name }, { id: id2, subj: name });
+      var stab = 2 + i * 5; // different stabilities so retention differs
+      stats[id1] = { seen: 3, correct: 3, wrong: 0, stability: stab, lastReview: now - 2 * DAY, due: now + stab * DAY };
+      stats[id2] = { seen: 3, correct: 3, wrong: 0, stability: stab, lastReview: now - 2 * DAY, due: now + stab * DAY };
+    });
+    var result = weakTopics(cards, stats, now);
+    expect(result).toHaveLength(3);
+  });
+
+  it('breaks ties deterministically by subject name', function () {
+    // Two subjects with identical retention
+    var cards = [
+      { id: 'z1', subj: 'Zebra' }, { id: 'z2', subj: 'Zebra' },
+      { id: 'a1', subj: 'Aardvark' }, { id: 'a2', subj: 'Aardvark' }
+    ];
+    var shared = { seen: 3, correct: 3, wrong: 0, stability: 10, lastReview: now - DAY, due: now + 5 * DAY };
+    var stats = { z1: shared, z2: shared, a1: shared, a2: shared };
+    var result = weakTopics(cards, stats, now, 2);
+    expect(result).toEqual(['Aardvark', 'Zebra']);
+  });
+
+  it('degrades to an empty list on bad input instead of throwing', function () {
+    expect(weakTopics(null, null, now)).toEqual([]);
+    expect(weakTopics([], {}, now)).toEqual([]);
+  });
+});
+
+describe('weakTopics with empty cards', function () {
+  it('returns empty when cards array is empty', function () {
+    var result = weakTopics([], {}, Date.now(), 3);
+    expect(result).toEqual([]);
   });
 });
